@@ -93,8 +93,10 @@ jobs:
             --language kotlin \
             --out-dir "app/src/main/java"
 
-      - name: Set up Gradle cache
+      - name: Set up Gradle (9.3.1)
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
 
       - name: Ensure debug.keystore exists for CI debugConfig
         run: |
@@ -116,8 +118,7 @@ jobs:
 
       - name: Build Android Debug APK
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK & License Notice artifact
         uses: actions/upload-artifact@v4

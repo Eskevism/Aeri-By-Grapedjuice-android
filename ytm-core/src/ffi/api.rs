@@ -23,13 +23,13 @@ use crate::platform::{
 
 fn catch<T>(f: impl FnOnce() -> Result<T, CoreError>) -> Result<T, CoreError> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|payload| {
-        let message = payload
+        let detail = payload
             .downcast_ref::<&str>()
             .map(|s| (*s).to_owned())
             .or_else(|| payload.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "unknown panic".to_owned());
-        log::error!("UniFFI boundary caught panic: {message}");
-        Err(CoreError::Internal { message })
+        log::error!("UniFFI boundary caught panic: {detail}");
+        Err(CoreError::Internal { detail })
     })
 }
 
@@ -38,7 +38,7 @@ fn map_err(e: anyhow::Error) -> CoreError {
         CoreError::BotCheck
     } else {
         CoreError::Network {
-            message: format!("{e:#}"),
+            detail: format!("{e:#}"),
         }
     }
 }
@@ -72,7 +72,7 @@ impl CoreHandle {
                 .thread_name("ytm-rt")
                 .build()
                 .map_err(|e| CoreError::Internal {
-                    message: format!("failed to start tokio runtime: {e}"),
+                    detail: format!("failed to start tokio runtime: {e}"),
                 })?;
 
             i18n::init(config.ui_language.as_deref(), &config.system_locales);
@@ -87,11 +87,11 @@ impl CoreHandle {
             let stored_proxy = config.proxy_url.clone().or_else(|| vault.get_proxy());
             let http_config = HttpConfig::from_url(stored_proxy.as_deref()).map_err(|e| {
                 CoreError::InvalidArgument {
-                    message: e.to_string(),
+                    detail: e.to_string(),
                 }
             })?;
             let http_client = http_config.build_client().map_err(|e| CoreError::Network {
-                message: format!("failed to build rustls client: {e}"),
+                detail: format!("failed to build rustls client: {e}"),
             })?;
 
             let stored_cookie = vault.get_google_session();
@@ -165,12 +165,12 @@ impl CoreHandle {
             let trimmed = cookie_header.trim();
             if !trimmed.contains("SAPISID=") {
                 return Err(CoreError::InvalidArgument {
-                    message: "Cookie header missing SAPISID".to_owned(),
+                    detail: "Cookie header missing SAPISID".to_owned(),
                 });
             }
             if !self.vault.set_google_session(trimmed) {
                 return Err(CoreError::Storage {
-                    message: "SecretStore rejected Google session".to_owned(),
+                    detail: "SecretStore rejected Google session".to_owned(),
                 });
             }
             *self.cookie.lock().unwrap_or_else(|e| e.into_inner()) = Some(trimmed.to_owned());
@@ -225,11 +225,11 @@ impl CoreHandle {
         catch(|| {
             let next_cfg = HttpConfig::from_url(proxy_url.as_deref()).map_err(|e| {
                 CoreError::InvalidArgument {
-                    message: e.to_string(),
+                    detail: e.to_string(),
                 }
             })?;
             let next_client = next_cfg.build_client().map_err(|e| CoreError::Network {
-                message: format!("failed to rebuild rustls client: {e}"),
+                detail: format!("failed to rebuild rustls client: {e}"),
             })?;
             match proxy_url.as_deref() {
                 Some(url) if !url.trim().is_empty() => {

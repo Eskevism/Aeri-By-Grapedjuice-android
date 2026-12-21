@@ -6,14 +6,14 @@
 package uniffi.ytm_core
 
 sealed class CoreException(message: String) : Exception(message) {
-  class Network(val message_: String) : CoreException(message_)
+  class Network(val detail: String) : CoreException(detail)
   class BotCheck : CoreException("bot check triggered")
   class NotSignedIn : CoreException("not signed in")
-  class NotImplemented(val message_: String) : CoreException(message_)
-  class InvalidArgument(val message_: String) : CoreException(message_)
-  class Storage(val message_: String) : CoreException(message_)
-  class Solver(val message_: String) : CoreException(message_)
-  class Internal(val message_: String) : CoreException(message_)
+  class NotImplemented(val detail: String) : CoreException(detail)
+  class InvalidArgument(val detail: String) : CoreException(detail)
+  class Storage(val detail: String) : CoreException(detail)
+  class Solver(val detail: String) : CoreException(detail)
+  class Internal(val detail: String) : CoreException(detail)
 }
 
 data class CoreConfig(

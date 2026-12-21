@@ -4,22 +4,22 @@
 
 #[derive(Debug, Clone, uniffi::Error, thiserror::Error)]
 pub enum CoreError {
-    #[error("network error: {message}")]
-    Network { message: String },
+    #[error("network error: {detail}")]
+    Network { detail: String },
     #[error("bot check triggered: please complete verification")]
     BotCheck,
     #[error("not signed in")]
     NotSignedIn,
-    #[error("not implemented yet in skeleton: {message}")]
-    NotImplemented { message: String },
-    #[error("invalid argument: {message}")]
-    InvalidArgument { message: String },
-    #[error("storage error: {message}")]
-    Storage { message: String },
-    #[error("solver error: {message}")]
-    Solver { message: String },
-    #[error("internal panic: {message}")]
-    Internal { message: String },
+    #[error("not implemented yet in skeleton: {detail}")]
+    NotImplemented { detail: String },
+    #[error("invalid argument: {detail}")]
+    InvalidArgument { detail: String },
+    #[error("storage error: {detail}")]
+    Storage { detail: String },
+    #[error("solver error: {detail}")]
+    Solver { detail: String },
+    #[error("internal panic: {detail}")]
+    Internal { detail: String },
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

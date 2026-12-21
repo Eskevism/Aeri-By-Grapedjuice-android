@@ -287,6 +287,12 @@ class CoreRepository(context: Context) : EventListener {
       "Lagu atau halaman ini memerlukan akun Google.",
       t,
     )
+    is CoreException.Network -> IllegalStateException(t.detail, t)
+    is CoreException.InvalidArgument -> IllegalStateException(t.detail, t)
+    is CoreException.Storage -> IllegalStateException(t.detail, t)
+    is CoreException.Solver -> IllegalStateException(t.detail, t)
+    is CoreException.Internal -> IllegalStateException(t.detail, t)
+    is CoreException.NotImplemented -> IllegalStateException(t.detail, t)
     else -> IllegalStateException(formatThrowable(t), t)
   }
 

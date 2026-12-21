@@ -158,6 +158,75 @@ pub struct ResolvedAudio {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct MoodItem {
+    pub title: String,
+    pub browse_id: String,
+    pub params: Option<String>,
+    pub stripe_color: Option<u32>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ExplorePage {
+    pub moods: Vec<MoodItem>,
+    pub shelves: Vec<Shelf>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LibraryPage {
+    pub playlists: Vec<Card>,
+    pub albums: Vec<Card>,
+    pub artists: Vec<Card>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CollectionKind {
+    Playlist,
+    Album,
+    Artist,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CollectionDetail {
+    pub id: String,
+    pub kind: CollectionKind,
+    pub title: String,
+    pub subtitle: String,
+    pub description: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LyricsSync {
+    None,
+    Line,
+    Word,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LyricLine {
+    pub start_ms: i32,
+    pub end_ms: i32,
+    pub text: String,
+    pub instrumental: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LyricsResult {
+    pub provider_name: String,
+    pub sync: LyricsSync,
+    pub lines: Vec<LyricLine>,
+    pub songwriters: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SkipSegment {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub video_duration_secs: f64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct CoreStatus {
     pub version: String,
     pub ui_language: String,

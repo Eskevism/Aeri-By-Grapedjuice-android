@@ -16,6 +16,7 @@ bytes = "1.12.1"
 crossbeam-channel = "0.5.17"
 log = "0.4.34"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json", "socks"] }
+roxmltree = "0.21"
 rquickjs = "0.14.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"

@@ -120,6 +120,66 @@ data class ResolvedAudio(
   var expiresAtSecs: Long?,
 )
 
+data class MoodItem(
+  var title: String,
+  var browseId: String,
+  var params: String?,
+  var stripeColor: UInt?,
+)
+
+data class ExplorePage(
+  var moods: List<MoodItem>,
+  var shelves: List<Shelf>,
+)
+
+data class LibraryPage(
+  var playlists: List<Card>,
+  var albums: List<Card>,
+  var artists: List<Card>,
+)
+
+enum class CollectionKind {
+  PLAYLIST,
+  ALBUM,
+  ARTIST,
+}
+
+data class CollectionDetail(
+  var id: String,
+  var kind: CollectionKind,
+  var title: String,
+  var subtitle: String,
+  var description: String?,
+  var thumbnailUrl: String?,
+  var tracks: List<Track>,
+)
+
+enum class LyricsSync {
+  NONE,
+  LINE,
+  WORD,
+}
+
+data class LyricLine(
+  var startMs: Int,
+  var endMs: Int,
+  var text: String,
+  var instrumental: Boolean,
+)
+
+data class LyricsResult(
+  var providerName: String,
+  var sync: LyricsSync,
+  var lines: List<LyricLine>,
+  var songwriters: List<String>,
+)
+
+data class SkipSegment(
+  var startMs: ULong,
+  var endMs: ULong,
+  var videoDurationSecs: Double,
+)
+
 data class CoreStatus(
   var version: String,
   var uiLanguage: String,
@@ -175,6 +235,18 @@ class CoreHandle(
   fun warmSolver(): Unit = error("UniFFI stub")
   fun homeShelves(): List<Shelf> = error("UniFFI stub")
   fun searchTracks(query: String): List<Track> = error("UniFFI stub")
+  fun explorePage(): ExplorePage = error("UniFFI stub")
+  fun browseMood(browseId: String, params: String?): List<Shelf> = error("UniFFI stub")
+  fun libraryPage(): LibraryPage = error("UniFFI stub")
+  fun openCollection(browseId: String): CollectionDetail = error("UniFFI stub")
+  fun fetchLyrics(
+    videoId: String,
+    title: String,
+    artist: String,
+    album: String?,
+    durationSecs: UInt?,
+  ): LyricsResult? = error("UniFFI stub")
+  fun skipSegments(videoId: String): List<SkipSegment> = error("UniFFI stub")
   fun resolveAudio(videoId: String, quality: AudioQualityPref): ResolvedAudio = error("UniFFI stub")
 
   override fun close() {}

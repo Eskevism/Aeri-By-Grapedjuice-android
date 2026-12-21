@@ -38,6 +38,7 @@ log.workspace = true
 # Switched from default-tls (OpenSSL) to rustls-tls (bundled webpki roots)
 # so cross-compilation to aarch64-linux-android needs zero OpenSSL sysroot setup.
 reqwest.workspace = true
+roxmltree.workspace = true
 # Embedded QuickJS solver for WEB_REMIX base.js (sts, n throttling, signatureCipher).
 # Replaces Node.js completely on Android. `bindgen` is required because rquickjs-sys
 # does not ship prebuilt bindings for aarch64-linux-android.

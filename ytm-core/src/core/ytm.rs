@@ -64,14 +64,12 @@ fn podcasts_chip(c: &Value) -> bool {
 
 pub enum Filter {
     Songs,
-    Videos,
 }
 
 impl Filter {
     fn params(&self) -> &'static str {
         match self {
             Filter::Songs => "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D",
-            Filter::Videos => "EgWKAQIQAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D",
         }
     }
 }
@@ -97,15 +95,470 @@ pub async fn search_songs(api: &Api, query: &str, auth: bool) -> anyhow::Result<
     Ok(search_songs_page(api, query, auth).await?.tracks)
 }
 
-pub async fn search_videos(api: &Api, query: &str, auth: bool) -> anyhow::Result<Vec<Track>> {
+#[derive(Clone, Debug, Default)]
+pub struct MoodItem {
+    pub title: String,
+    pub browse_id: String,
+    pub params: Option<String>,
+    pub stripe_color: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ExplorePage {
+    pub moods: Vec<MoodItem>,
+    pub shelves: Vec<Shelf>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LibraryPage {
+    pub playlists: Vec<Card>,
+    pub albums: Vec<Card>,
+    pub artists: Vec<Card>,
+}
+
+#[derive(Clone, Debug)]
+pub enum CollectionKind {
+    Playlist,
+    Album,
+    Artist,
+}
+
+#[derive(Clone, Debug)]
+pub struct CollectionDetail {
+    pub id: String,
+    pub kind: CollectionKind,
+    pub title: String,
+    pub subtitle: String,
+    pub description: Option<String>,
+    pub thumbs: Vec<Thumb>,
+    pub tracks: Vec<Track>,
+}
+
+/// Fetches YouTube Music Explore (`FEmusic_explore`): moods/genres, charts, and new releases.
+pub async fn explore(api: &Api, auth: bool) -> anyhow::Result<ExplorePage> {
     let v = api
-        .call(
-            "search",
-            json!({ "query": query, "params": Filter::Videos.params() }),
-            auth,
-        )
+        .call("browse", json!({ "browseId": "FEmusic_explore" }), auth)
         .await?;
-    Ok(track_page(&v).tracks)
+    Ok(parse_explore(&v))
+}
+
+fn parse_explore(v: &Value) -> ExplorePage {
+    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
+        ["content"]["sectionListRenderer"];
+    let contents = arr(&sec["contents"]);
+    let mut moods = Vec::new();
+    let mut shelf_items: Vec<Value> = Vec::new();
+
+    for section in contents {
+        let nav_grid = &section["gridRenderer"]["items"];
+        if nav_grid.is_array() {
+            for item in arr(nav_grid) {
+                let btn = &item["musicNavigationButtonRenderer"];
+                if let Some(m) = parse_mood_button(btn) {
+                    moods.push(m);
+                }
+            }
+        }
+        let carousel = &section["musicCarouselShelfRenderer"];
+        if carousel.is_object() {
+            let mut found_mood_in_carousel = false;
+            for item in arr(&carousel["contents"]) {
+                let btn = &item["musicNavigationButtonRenderer"];
+                if btn.is_object() {
+                    if let Some(m) = parse_mood_button(btn) {
+                        moods.push(m);
+                        found_mood_in_carousel = true;
+                    }
+                }
+            }
+            if !found_mood_in_carousel {
+                shelf_items.push(section.clone());
+            }
+            continue;
+        }
+        shelf_items.push(section.clone());
+    }
+
+    let shelves_val = Value::Array(shelf_items);
+    let parsed_shelves = shelves(&shelves_val, false);
+    ExplorePage {
+        moods,
+        shelves: parsed_shelves,
+    }
+}
+
+fn parse_mood_button(btn: &Value) -> Option<MoodItem> {
+    let title = text(&btn["buttonText"])?;
+    let ep = &btn["clickCommand"]["browseEndpoint"];
+    let browse_id = ep["browseId"].as_str()?.to_owned();
+    let params = ep["params"].as_str().map(str::to_owned);
+    let stripe_color = btn["solid"]["leftStripeColor"]
+        .as_u64()
+        .map(|c| c as u32);
+    Some(MoodItem {
+        title,
+        browse_id,
+        params,
+        stripe_color,
+    })
+}
+
+/// Fetches shelves for a mood/genre/charts/new-releases destination.
+pub async fn mood_page(
+    api: &Api,
+    browse_id: &str,
+    params: Option<&str>,
+    auth: bool,
+) -> anyhow::Result<Vec<Shelf>> {
+    let mut body = json!({ "browseId": browse_id });
+    if let Some(p) = params.filter(|s| !s.is_empty()) {
+        body["params"] = json!(p);
+    }
+    let v = api.call("browse", body, auth).await?;
+    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
+        ["content"]["sectionListRenderer"];
+    let mut out = shelves(&sec["contents"], false);
+    // Some mood/genre pages use `gridRenderer` of two-row cards directly.
+    for section in arr(&sec["contents"]) {
+        if let Some(grid) = section["gridRenderer"].as_object() {
+            let cards: Vec<Card> = arr(grid.get("items").unwrap_or(&Value::Null))
+                .iter()
+                .filter_map(|i| two_row(&i["musicTwoRowItemRenderer"]))
+                .collect();
+            if !cards.is_empty() {
+                let title = text(&section["gridRenderer"]["header"]["gridHeaderRenderer"]["title"])
+                    .unwrap_or_else(|| "Pilihan".to_owned());
+                out.push(Shelf {
+                    title,
+                    strapline: None,
+                    strap_thumb: None,
+                    own: false,
+                    speed_dial: false,
+                    kind: ShelfKind::Cards(cards),
+                });
+            }
+        }
+        if let Some(ms) = section["musicShelfRenderer"].as_object() {
+            let tracks: Vec<Track> = arr(ms.get("contents").unwrap_or(&Value::Null))
+                .iter()
+                .filter_map(|i| list_item(&i["musicResponsiveListItemRenderer"]))
+                .collect();
+            if !tracks.is_empty() {
+                let title = text(&section["musicShelfRenderer"]["title"])
+                    .unwrap_or_else(|| "Lagu".to_owned());
+                let rows = tracks.len();
+                out.push(Shelf {
+                    title,
+                    strapline: None,
+                    strap_thumb: None,
+                    own: false,
+                    speed_dial: false,
+                    kind: ShelfKind::Songs {
+                        tracks,
+                        rows,
+                        episodes: false,
+                    },
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Fetches the signed-in user's Library: Liked Music + Playlists, Saved Albums, Saved Artists.
+pub async fn library(api: &Api, auth: bool) -> anyhow::Result<LibraryPage> {
+    if !auth {
+        return Ok(LibraryPage::default());
+    }
+    let (pl_res, al_res, ar_res) = tokio::join!(
+        browse_grid_cards(api, "FEmusic_liked_playlists"),
+        browse_grid_cards(api, "FEmusic_liked_albums"),
+        browse_artist_cards(api, "FEmusic_library_corpus_track_artists"),
+    );
+
+    let mut playlists = pl_res.unwrap_or_default();
+    // Ensure Liked Music (`LM`) is always accessible at the top when signed in.
+    let has_liked = playlists.iter().any(|c| {
+        matches!(&c.target, Target::Playlist(id) if id == "LM" || id == "VLLM")
+    });
+    if !has_liked {
+        playlists.insert(
+            0,
+            Card {
+                title: "Lagu yang Disukai".to_owned(),
+                subtitle: "Koleksi otomatis".to_owned(),
+                thumbs: Vec::new(),
+                target: Target::Playlist("LM".to_owned()),
+                round: false,
+                links: Vec::new(),
+                album: None,
+            },
+        );
+    }
+
+    Ok(LibraryPage {
+        playlists,
+        albums: al_res.unwrap_or_default(),
+        artists: ar_res.unwrap_or_default(),
+    })
+}
+
+async fn browse_grid_cards(api: &Api, browse_id: &str) -> anyhow::Result<Vec<Card>> {
+    let v = api
+        .call("browse", json!({ "browseId": browse_id }), true)
+        .await?;
+    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
+        ["content"]["sectionListRenderer"];
+    let mut cards = Vec::new();
+    for section in arr(&sec["contents"]) {
+        for item in arr(&section["gridRenderer"]["items"]) {
+            if let Some(c) = two_row(&item["musicTwoRowItemRenderer"]) {
+                cards.push(c);
+            }
+        }
+        for item in arr(&section["musicShelfRenderer"]["contents"]) {
+            if let Some(c) = list_card(&item["musicResponsiveListItemRenderer"]) {
+                cards.push(c);
+            }
+        }
+    }
+    Ok(cards)
+}
+
+async fn browse_artist_cards(api: &Api, browse_id: &str) -> anyhow::Result<Vec<Card>> {
+    let v = api
+        .call("browse", json!({ "browseId": browse_id }), true)
+        .await?;
+    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
+        ["content"]["sectionListRenderer"];
+    let mut cards = Vec::new();
+    for section in arr(&sec["contents"]) {
+        for item in arr(&section["musicShelfRenderer"]["contents"]) {
+            if let Some(c) = list_card(&item["musicResponsiveListItemRenderer"]) {
+                cards.push(c);
+            }
+        }
+        for item in arr(&section["gridRenderer"]["items"]) {
+            if let Some(c) = two_row(&item["musicTwoRowItemRenderer"]) {
+                cards.push(c);
+            }
+        }
+    }
+    Ok(cards)
+}
+
+fn list_card(r: &Value) -> Option<Card> {
+    let cols = arr(&r["flexColumns"]);
+    let title = text(
+        cols.first()
+            .map(|c| &c["musicResponsiveListItemFlexColumnRenderer"]["text"])?,
+    )?;
+    let subtitle = cols
+        .get(1)
+        .and_then(|c| text(&c["musicResponsiveListItemFlexColumnRenderer"]["text"]))
+        .unwrap_or_default();
+    let nav = &r["navigationEndpoint"];
+    let tgt = target(nav)?;
+    let round = matches!(tgt, Target::Artist(_));
+    Some(Card {
+        title,
+        subtitle,
+        thumbs: thumbs(&r["thumbnail"]["musicThumbnailRenderer"]),
+        target: tgt,
+        round,
+        links: Vec::new(),
+        album: None,
+    })
+}
+
+/// Fetches a playlist (`VL...` or raw id), album (`MPREb_...`), or artist (`UC...`) detail page.
+pub async fn collection(api: &Api, raw_id: &str, auth: bool) -> anyhow::Result<CollectionDetail> {
+    let clean = raw_id.trim();
+    let (browse_id, kind) = if clean.starts_with("UC") {
+        (clean.to_owned(), CollectionKind::Artist)
+    } else if clean.starts_with("MPLA") {
+        (
+            clean.strip_prefix("MPLA").unwrap_or(clean).to_owned(),
+            CollectionKind::Artist,
+        )
+    } else if clean.starts_with("MPRE") || clean.starts_with("OLAK") {
+        (clean.to_owned(), CollectionKind::Album)
+    } else if clean.starts_with("VL") {
+        (clean.to_owned(), CollectionKind::Playlist)
+    } else if clean == "LM" || clean.starts_with("PL") || clean.starts_with("RD") {
+        (format!("VL{clean}"), CollectionKind::Playlist)
+    } else {
+        (clean.to_owned(), CollectionKind::Playlist)
+    };
+
+    let v = api
+        .call("browse", json!({ "browseId": browse_id }), auth)
+        .await?;
+    let mut detail = parse_collection(&browse_id, kind, &v);
+
+    // Follow up to 3 continuation pages so larger playlists load cleanly.
+    let mut next_token = collection_continuation(&v);
+    let mut pages = 0u8;
+    while let Some(tok) = next_token.take() {
+        if pages >= 3 {
+            break;
+        }
+        pages += 1;
+        let Ok(more) = api
+            .call("browse", json!({ "continuation": tok }), auth)
+            .await
+        else {
+            break;
+        };
+        let extra = parse_collection_tracks(&more);
+        if extra.is_empty() {
+            break;
+        }
+        detail.tracks.extend(extra);
+        next_token = collection_continuation(&more);
+    }
+
+    Ok(detail)
+}
+
+fn parse_collection(id: &str, kind: CollectionKind, v: &Value) -> CollectionDetail {
+    // Support both twoColumnBrowseResultsRenderer (modern WEB_REMIX) and singleColumn.
+    let two_col = &v["contents"]["twoColumnBrowseResultsRenderer"];
+    let header_resp = &two_col["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]
+        ["contents"][0]["musicResponsiveHeaderRenderer"];
+    let header_editable = &two_col["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]
+        ["contents"][0]["musicEditablePlaylistDetailHeaderRenderer"]["header"]
+        ["musicResponsiveHeaderRenderer"];
+    let header_legacy = &v["header"]["musicDetailHeaderRenderer"];
+    let header_immersive = &v["header"]["musicImmersiveHeaderRenderer"];
+
+    let header = if header_resp.is_object() {
+        header_resp
+    } else if header_editable.is_object() {
+        header_editable
+    } else if header_legacy.is_object() {
+        header_legacy
+    } else {
+        header_immersive
+    };
+
+    let title = text(&header["title"]).unwrap_or_else(|| "Koleksi".to_owned());
+    let subtitle = text(&header["subtitle"])
+        .or_else(|| text(&header["secondSubtitle"]))
+        .unwrap_or_default();
+    let description = text(&header["description"]["musicDescriptionShelfRenderer"]["description"])
+        .or_else(|| text(&header["description"]));
+    let header_thumbs = thumbs(&header["thumbnail"]["musicThumbnailRenderer"])
+        .into_iter()
+        .chain(thumbs(&header["thumbnail"]["croppedSquareThumbnailRenderer"]))
+        .collect::<Vec<_>>();
+    let header_thumbs = if header_thumbs.is_empty() {
+        thumbs(&v["header"]["musicImmersiveHeaderRenderer"]["thumbnail"]["musicThumbnailRenderer"])
+    } else {
+        header_thumbs
+    };
+
+    let tracks = parse_collection_tracks(v);
+    CollectionDetail {
+        id: id.to_owned(),
+        kind,
+        title,
+        subtitle,
+        description,
+        thumbs: header_thumbs,
+        tracks,
+    }
+}
+
+fn parse_collection_tracks(v: &Value) -> Vec<Track> {
+    let mut tracks = Vec::new();
+    let secondary = arr(
+        &v["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]
+            ["sectionListRenderer"]["contents"],
+    );
+    let primary = arr(
+        &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
+            ["content"]["sectionListRenderer"]["contents"],
+    );
+    let cont_items = arr(&v["continuationContents"]["musicPlaylistShelfContinuation"]["contents"]);
+    let cont_shelf = arr(&v["continuationContents"]["musicShelfContinuation"]["contents"]);
+    let appended = arr(
+        &v["onResponseReceivedActions"][0]["appendContinuationItemsAction"]["continuationItems"],
+    );
+
+    for section in secondary.iter().chain(primary.iter()) {
+        for item in arr(&section["musicPlaylistShelfRenderer"]["contents"])
+            .iter()
+            .chain(arr(&section["musicShelfRenderer"]["contents"]).iter())
+        {
+            if let Some(t) = list_item(&item["musicResponsiveListItemRenderer"]) {
+                tracks.push(t);
+            }
+        }
+    }
+    for item in cont_items.iter().chain(cont_shelf.iter()).chain(appended.iter()) {
+        if let Some(t) = list_item(&item["musicResponsiveListItemRenderer"]) {
+            tracks.push(t);
+        }
+    }
+    tracks
+}
+
+fn collection_continuation(v: &Value) -> Option<String> {
+    let sec = arr(
+        &v["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]
+            ["sectionListRenderer"]["contents"],
+    );
+    for section in sec {
+        let ps = &section["musicPlaylistShelfRenderer"];
+        if let Some(t) = continuation(ps).or_else(|| item_token(arr(&ps["contents"]))) {
+            return Some(t);
+        }
+        let ms = &section["musicShelfRenderer"];
+        if let Some(t) = continuation(ms).or_else(|| item_token(arr(&ms["contents"]))) {
+            return Some(t);
+        }
+    }
+    let ps_cont = &v["continuationContents"]["musicPlaylistShelfContinuation"];
+    continuation(ps_cont)
+        .or_else(|| item_token(arr(&ps_cont["contents"])))
+        .or_else(|| {
+            item_token(arr(
+                &v["onResponseReceivedActions"][0]["appendContinuationItemsAction"]
+                    ["continuationItems"],
+            ))
+        })
+}
+
+/// Fetches YouTube Music's own plain-text Lyrics tab for a track, if available.
+pub async fn lyrics(api: &Api, video_id: &str, auth: bool) -> anyhow::Result<Option<String>> {
+    let next = api
+        .call("next", json!({ "videoId": video_id }), auth)
+        .await?;
+    let tabs = arr(
+        &next["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]
+            ["watchNextTabbedResultsRenderer"]["tabs"],
+    );
+    let browse_id = tabs.iter().find_map(|t| {
+        let ep = &t["tabRenderer"]["endpoint"]["browseEndpoint"];
+        let page = ep["browseEndpointContextSupportedConfigs"]
+            ["browseEndpointContextMusicConfig"]["pageType"]
+            .as_str();
+        if page == Some("MUSIC_PAGE_TYPE_TRACK_LYRICS") {
+            ep["browseId"].as_str().map(str::to_owned)
+        } else {
+            None
+        }
+    });
+    let Some(bid) = browse_id else {
+        return Ok(None);
+    };
+    let page = api
+        .call("browse", json!({ "browseId": bid }), auth)
+        .await?;
+    let desc = &page["contents"]["sectionListRenderer"]["contents"][0]
+        ["musicDescriptionShelfRenderer"]["description"];
+    Ok(text(desc))
 }
 
 fn track_page(v: &Value) -> SearchPage {

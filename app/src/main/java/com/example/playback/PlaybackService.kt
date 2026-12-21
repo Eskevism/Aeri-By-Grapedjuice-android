@@ -3,6 +3,7 @@ package com.example.playback
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -11,17 +12,34 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import uniffi.ytm_core.SkipSegment
+import kotlin.math.abs
 
 /**
- * Background audio/video playback service powered by Android Media3 `ExoPlayer`
- * and `MediaSessionService` (replaces desktop `rodio` + `souvlaki` MPRIS/SMTC).
- * Automatically provides lock-screen controls, Bluetooth/headset commands, and
- * foreground playback notification.
+ * Background audio-only playback service powered by Android Media3 `ExoPlayer`
+ * and `MediaSessionService`. Provides lock-screen/notification controls via
+ * `ForwardingPlayer`, loudness normalization, and non-blocking SponsorBlock auto-skip.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
   private var mediaSession: MediaSession? = null
+  private var exoPlayer: ExoPlayer? = null
   private val loudnessController = LoudnessController()
+  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  private var activeVideoId: String? = null
+  private var activeSegments: List<SkipSegment> = emptyList()
+  private val skippedSegmentKeys = mutableSetOf<String>()
+  private var segmentFetchJob: Job? = null
+  private var sponsorMonitorJob: Job? = null
 
   override fun onCreate() {
     super.onCreate()
@@ -48,12 +66,56 @@ class PlaybackService : MediaSessionService() {
 
           override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             applyItemExtras(mediaItem)
+            loadSkipSegmentsFor(mediaItem?.mediaId)
+          }
+
+          override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+              startSponsorMonitor()
+            } else {
+              sponsorMonitorJob?.cancel()
+            }
           }
         })
       }
 
+    exoPlayer = player
     loudnessController.attach(player.audioSessionId)
-    mediaSession = MediaSession.Builder(this, player).build()
+
+    val sessionPlayer = object : ForwardingPlayer(player) {
+      override fun getAvailableCommands(): Player.Commands {
+        return super.getAvailableCommands().buildUpon()
+          .add(Player.COMMAND_SEEK_TO_NEXT)
+          .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+          .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+          .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+          .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+          .build()
+      }
+
+      override fun hasNextMediaItem(): Boolean = PlaybackBridge.hasNext()
+
+      override fun hasPreviousMediaItem(): Boolean =
+        PlaybackBridge.hasPrevious() || currentPosition > 3_000L
+
+      override fun seekToNext() {
+        PlaybackBridge.requestNext()
+      }
+
+      override fun seekToNextMediaItem() {
+        PlaybackBridge.requestNext()
+      }
+
+      override fun seekToPrevious() {
+        PlaybackBridge.requestPrevious()
+      }
+
+      override fun seekToPreviousMediaItem() {
+        PlaybackBridge.requestPrevious()
+      }
+    }
+
+    mediaSession = MediaSession.Builder(this, sessionPlayer).build()
   }
 
   private fun applyItemExtras(mediaItem: MediaItem?) {
@@ -68,16 +130,66 @@ class PlaybackService : MediaSessionService() {
     }
   }
 
+  private fun loadSkipSegmentsFor(videoId: String?) {
+    segmentFetchJob?.cancel()
+    activeSegments = emptyList()
+    skippedSegmentKeys.clear()
+    activeVideoId = videoId?.takeIf { it.isNotBlank() }
+    val id = activeVideoId ?: return
+
+    segmentFetchJob = serviceScope.launch(Dispatchers.IO) {
+      val fetched = PlaybackBridge.fetchSkipSegments(id)
+      serviceScope.launch(Dispatchers.Main.immediate) {
+        if (activeVideoId == id) {
+          activeSegments = fetched
+        }
+      }
+    }
+  }
+
+  private fun startSponsorMonitor() {
+    if (sponsorMonitorJob?.isActive == true) return
+    sponsorMonitorJob = serviceScope.launch {
+      while (isActive) {
+        val player = exoPlayer ?: break
+        if (player.isPlaying && activeSegments.isNotEmpty()) {
+          val posMs = player.currentPosition.coerceAtLeast(0L)
+          val durationSecs = if (player.duration > 0L) player.duration / 1000.0 else 0.0
+          for (seg in activeSegments) {
+            val startMs = seg.startMs.toLong()
+            val endMs = seg.endMs.toLong()
+            if (endMs <= startMs + 500L) continue
+            val fits = seg.videoDurationSecs <= 0.0 ||
+              durationSecs <= 0.0 ||
+              abs(seg.videoDurationSecs - durationSecs) < 3.0
+            val key = "$startMs-$endMs"
+            if (fits && key !in skippedSegmentKeys && posMs in startMs until (endMs - 300L)) {
+              skippedSegmentKeys.add(key)
+              player.seekTo(endMs)
+              PlaybackBridge.notifySponsorSkipped()
+              break
+            }
+          }
+        }
+        delay(250L)
+      }
+    }
+  }
+
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
     mediaSession
 
   override fun onDestroy() {
+    segmentFetchJob?.cancel()
+    sponsorMonitorJob?.cancel()
+    serviceScope.cancel()
     loudnessController.release()
     mediaSession?.run {
-      player.release()
       release()
       mediaSession = null
     }
+    exoPlayer?.release()
+    exoPlayer = null
     super.onDestroy()
   }
 

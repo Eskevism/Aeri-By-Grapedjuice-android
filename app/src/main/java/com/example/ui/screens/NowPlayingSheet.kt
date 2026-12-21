@@ -1,0 +1,739 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.LyricsUiState
+import com.example.ui.PlayerUiState
+import com.example.ui.RepeatMode
+import uniffi.ytm_core.LyricsSync
+
+fun formatMillis(ms: Long): String {
+  val totalSecs = (ms.coerceAtLeast(0L) / 1000L).toInt()
+  val h = totalSecs / 3600
+  val m = (totalSecs % 3600) / 60
+  val s = totalSecs % 60
+  return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NowPlayingSheet(
+  state: PlayerUiState,
+  lyricsState: LyricsUiState,
+  onDismiss: () -> Unit,
+  onTogglePlay: () -> Unit,
+  onNext: () -> Unit,
+  onPrevious: () -> Unit,
+  onSeekTo: (Long) -> Unit,
+  onToggleShuffle: () -> Unit,
+  onCycleRepeat: () -> Unit,
+  onRetryLyrics: () -> Unit,
+  onOpenQueue: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var showLyrics by remember { mutableStateOf(false) }
+
+  // Smooth slider dragging state so finger scrubbing never fights the timer updates.
+  var isDragging by remember { mutableStateOf(false) }
+  var dragFraction by remember { mutableFloatStateOf(0f) }
+
+  val safeDurationMs = state.durationMs.coerceAtLeast(0L)
+  val displayedPosMs = if (isDragging && safeDurationMs > 0L) {
+    (dragFraction * safeDurationMs).toLong()
+  } else {
+    state.positionMs.coerceIn(0L, safeDurationMs.coerceAtLeast(state.positionMs))
+  }
+  val sliderFraction = when {
+    isDragging -> dragFraction
+    safeDurationMs > 0L -> (state.positionMs.toFloat() / safeDurationMs.toFloat()).coerceIn(0f, 1f)
+    else -> 0f
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    dragHandle = null,
+    containerColor = MaterialTheme.colorScheme.background,
+    modifier = Modifier
+      .fillMaxSize()
+      .testTag("now_playing_sheet"),
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(
+          Brush.verticalGradient(
+            listOf(
+              MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+              MaterialTheme.colorScheme.background,
+              MaterialTheme.colorScheme.background,
+            ),
+          ),
+        )
+        .statusBarsPadding()
+        .navigationBarsPadding(),
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        // Top Header
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag("now_playing_close_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.KeyboardArrowDown,
+              contentDescription = "Tutup pemutar",
+              modifier = Modifier.size(30.dp),
+            )
+          }
+
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+              text = "SEDANG DIPUTAR",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              letterSpacing = 1.2.sp,
+            )
+            state.qualityBadge?.let { badge ->
+              Text(
+                text = badge,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+
+          IconButton(
+            onClick = onOpenQueue,
+            modifier = Modifier.testTag("now_playing_queue_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+              contentDescription = "Buka antrean",
+            )
+          }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Main Area: Large Artwork OR Synced Lyrics
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
+          contentAlignment = Alignment.Center,
+        ) {
+          AnimatedContent(
+            targetState = showLyrics,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "now_playing_mode",
+          ) { lyricsVisible ->
+            if (lyricsVisible) {
+              LyricsPanel(
+                lyricsState = lyricsState,
+                positionMs = displayedPosMs,
+                onSeekTo = onSeekTo,
+                onRetry = onRetryLyrics,
+              )
+            } else {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                ArtworkBox(
+                  url = state.artworkUrl,
+                  contentDescription = state.title,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+                  cornerRadiusDp = 24,
+                )
+              }
+            }
+          }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // Track Title & Artist
+        Column(modifier = Modifier.fillMaxWidth()) {
+          Text(
+            text = state.title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Spacer(Modifier.height(4.dp))
+          Text(
+            text = state.subtitle,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Smooth Seek Bar Slider
+        Slider(
+          value = sliderFraction,
+          onValueChange = { fraction ->
+            isDragging = true
+            dragFraction = fraction
+          },
+          onValueChangeFinished = {
+            if (safeDurationMs > 0L) {
+              val targetMs = (dragFraction * safeDurationMs).toLong()
+              onSeekTo(targetMs)
+            }
+            isDragging = false
+          },
+          enabled = safeDurationMs > 0L,
+          colors = SliderDefaults.colors(
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
+            inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("now_playing_seek_slider"),
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = formatMillis(displayedPosMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = if (safeDurationMs > 0L) formatMillis(safeDurationMs) else "--:--",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Playback Controls Row
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceEvenly,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          IconButton(
+            onClick = onToggleShuffle,
+            modifier = Modifier.testTag("now_playing_shuffle_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Shuffle,
+              contentDescription = "Acak",
+              tint = if (state.shuffleEnabled) {
+                MaterialTheme.colorScheme.primary
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            )
+          }
+
+          IconButton(
+            onClick = onPrevious,
+            modifier = Modifier
+              .size(56.dp)
+              .testTag("now_playing_prev_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.SkipPrevious,
+              contentDescription = "Sebelumnya",
+              modifier = Modifier.size(36.dp),
+            )
+          }
+
+          FilledIconButton(
+            onClick = onTogglePlay,
+            shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+            modifier = Modifier
+              .size(72.dp)
+              .testTag("now_playing_play_pause_button"),
+          ) {
+            if (state.isResolving || state.isBuffering) {
+              CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(28.dp),
+              )
+            } else {
+              Icon(
+                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (state.isPlaying) "Jeda" else "Putar",
+                modifier = Modifier.size(38.dp),
+              )
+            }
+          }
+
+          IconButton(
+            onClick = onNext,
+            modifier = Modifier
+              .size(56.dp)
+              .testTag("now_playing_next_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.SkipNext,
+              contentDescription = "Berikutnya",
+              modifier = Modifier.size(36.dp),
+            )
+          }
+
+          IconButton(
+            onClick = onCycleRepeat,
+            modifier = Modifier.testTag("now_playing_repeat_button"),
+          ) {
+            Icon(
+              imageVector = if (state.repeatMode == RepeatMode.ONE) {
+                Icons.Filled.RepeatOne
+              } else {
+                Icons.Filled.Repeat
+              },
+              contentDescription = when (state.repeatMode) {
+                RepeatMode.OFF -> "Ulangi mati"
+                RepeatMode.ALL -> "Ulangi semua"
+                RepeatMode.ONE -> "Ulangi satu lagu"
+              },
+              tint = if (state.repeatMode != RepeatMode.OFF) {
+                MaterialTheme.colorScheme.primary
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            )
+          }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Bottom Actions: Lyrics toggle & Queue
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Surface(
+            color = if (showLyrics) {
+              MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+            } else {
+              MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+            },
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+              .clip(RoundedCornerShape(24.dp))
+              .clickable { showLyrics = !showLyrics }
+              .testTag("now_playing_lyrics_toggle"),
+          ) {
+            Row(
+              modifier = Modifier
+                .height(48.dp)
+                .padding(horizontal = 16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Lyrics,
+                contentDescription = null,
+                tint = if (showLyrics) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.size(20.dp),
+              )
+              Text(
+                text = if (showLyrics) "Tampilkan Sampul" else "Lirik",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (showLyrics) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurface
+                },
+              )
+            }
+          }
+
+          Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+              .clip(RoundedCornerShape(24.dp))
+              .clickable(onClick = onOpenQueue)
+              .testTag("now_playing_queue_chip"),
+          ) {
+            Row(
+              modifier = Modifier
+                .height(48.dp)
+                .padding(horizontal = 16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+              )
+              Text(
+                text = "Antrean (${state.queue.size})",
+                style = MaterialTheme.typography.labelLarge,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LyricsPanel(
+  lyricsState: LyricsUiState,
+  positionMs: Long,
+  onSeekTo: (Long) -> Unit,
+  onRetry: () -> Unit,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+    shape = RoundedCornerShape(24.dp),
+    modifier = Modifier
+      .fillMaxSize()
+      .testTag("lyrics_panel"),
+  ) {
+    when (lyricsState) {
+      LyricsUiState.Idle, is LyricsUiState.Loading -> {
+        Box(
+          modifier = Modifier.fillMaxSize(),
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Text(
+              text = "Mencari lirik lagu…",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      is LyricsUiState.Empty -> {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.MusicNote,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(36.dp),
+            )
+            Text(
+              text = "Lirik tidak tersedia",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = "Belum ditemukan lirik yang cocok untuk lagu ini.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              textAlign = TextAlign.Center,
+            )
+          }
+        }
+      }
+
+      is LyricsUiState.Error -> {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "Gagal memuat lirik",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = lyricsState.message,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              textAlign = TextAlign.Center,
+            )
+            TextButton(onClick = onRetry) {
+              Text("Coba lagi")
+            }
+          }
+        }
+      }
+
+      is LyricsUiState.Success -> {
+        val result = lyricsState.lyrics
+        val synced = result.sync != LyricsSync.NONE
+        val listState = rememberLazyListState()
+        val activeIndex by remember(result, positionMs) {
+          derivedStateOf {
+            if (!synced) {
+              -1
+            } else {
+              result.lines.indexOfLast { line ->
+                positionMs >= line.startMs.toLong()
+              }
+            }
+          }
+        }
+
+        LaunchedEffect(activeIndex) {
+          if (synced && activeIndex >= 0) {
+            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+          }
+        }
+
+        LazyColumn(
+          state = listState,
+          contentPadding = PaddingValues(horizontal = 20.dp, vertical = 28.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+          modifier = Modifier.fillMaxSize(),
+        ) {
+          itemsIndexed(
+            items = result.lines,
+            key = { index, line -> "lyr_${index}_${line.startMs}" },
+          ) { index, line ->
+            val isActive = synced && index == activeIndex
+            val isPast = synced && activeIndex >= 0 && index < activeIndex
+            val displayText = if (line.instrumental) "♪ ♪ ♪" else line.text
+            if (displayText.isNotBlank()) {
+              Text(
+                text = displayText,
+                style = if (isActive) {
+                  MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                } else {
+                  MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium)
+                },
+                color = when {
+                  !synced -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                  isActive -> MaterialTheme.colorScheme.primary
+                  isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                  else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                },
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable(enabled = synced) {
+                    onSeekTo(line.startMs.toLong().coerceAtLeast(0L))
+                  }
+                  .padding(vertical = 4.dp, horizontal = 4.dp),
+              )
+            }
+          }
+          item(key = "lyrics_footer") {
+            Spacer(Modifier.height(10.dp))
+            Text(
+              text = buildString {
+                append("Sumber: ${result.providerName}")
+                if (synced) append(" · Tersinkronisasi")
+                if (result.songwriters.isNotEmpty()) {
+                  append("\nPenulis lagu: ${result.songwriters.joinToString(", ")}")
+                }
+              },
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QueueSheet(
+  state: PlayerUiState,
+  onDismiss: () -> Unit,
+  onPlayIndex: (Int) -> Unit,
+  onRemoveIndex: (Int) -> Unit,
+) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surface,
+    modifier = Modifier.testTag("queue_sheet"),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(bottom = 16.dp),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Antrean Putar (${state.queue.size})",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+        )
+        IconButton(onClick = onDismiss) {
+          Icon(Icons.Filled.Close, contentDescription = "Tutup antrean")
+        }
+      }
+      if (state.queue.isEmpty()) {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = "Antrean masih kosong.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      } else {
+        LazyColumn(
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier.height(360.dp),
+        ) {
+          itemsIndexed(
+            items = state.queue,
+            key = { index, t -> "q_${index}_${t.videoId}" },
+          ) { index, track ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              TrackRow(
+                track = track,
+                isCurrent = index == state.queueIndex,
+                onClick = { onPlayIndex(index) },
+                modifier = Modifier.weight(1f),
+              )
+              IconButton(
+                onClick = { onRemoveIndex(index) },
+                modifier = Modifier.testTag("queue_remove_$index"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Close,
+                  contentDescription = "Hapus dari antrean",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

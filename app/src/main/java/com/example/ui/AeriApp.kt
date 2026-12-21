@@ -2,15 +2,12 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Explore
@@ -32,9 +28,6 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,8 +56,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.auth.GoogleSignInWebView
+import com.example.ui.screens.CollectionDetailScreen
+import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MiniPlayerBar
+import com.example.ui.screens.NowPlayingSheet
+import com.example.ui.screens.QueueSheet
 import com.example.ui.screens.SearchScreen
 
 private enum class AeriTab(
@@ -84,13 +82,20 @@ private enum class AeriTab(
 fun AeriApp(viewModel: AeriViewModel) {
   val coreState by viewModel.coreState.collectAsStateWithLifecycle()
   val homeState by viewModel.homeState.collectAsStateWithLifecycle()
+  val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
+  val moodState by viewModel.moodState.collectAsStateWithLifecycle()
+  val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+  val collectionState by viewModel.collectionState.collectAsStateWithLifecycle()
   val searchState by viewModel.searchState.collectAsStateWithLifecycle()
+  val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
   val lastNotice by viewModel.lastNotice.collectAsStateWithLifecycle()
   val hasSavedSession by viewModel.hasSavedSession.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
 
   var selectedTab by remember { mutableStateOf(AeriTab.Home) }
   var showLoginWebView by remember { mutableStateOf(false) }
+  var showNowPlaying by remember { mutableStateOf(false) }
+  var showQueueSheet by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
   val snackbarHostState = remember { SnackbarHostState() }
 
@@ -98,6 +103,14 @@ fun AeriApp(viewModel: AeriViewModel) {
     val msg = lastNotice ?: return@LaunchedEffect
     snackbarHostState.showSnackbar(msg)
     viewModel.clearNotice()
+  }
+
+  LaunchedEffect(selectedTab) {
+    when (selectedTab) {
+      AeriTab.Explore -> viewModel.loadExplore()
+      AeriTab.Library -> if (hasSavedSession) viewModel.loadLibrary()
+      else -> Unit
+    }
   }
 
   if (showLoginWebView) {
@@ -141,63 +154,66 @@ fun AeriApp(viewModel: AeriViewModel) {
   Scaffold(
     snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
-      TopAppBar(
-        title = {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-              modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(
-                  Brush.linearGradient(
-                    listOf(
-                      MaterialTheme.colorScheme.primary,
-                      MaterialTheme.colorScheme.tertiary,
+      if (collectionState is CollectionDetailState.Closed) {
+        TopAppBar(
+          title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Box(
+                modifier = Modifier
+                  .size(28.dp)
+                  .clip(CircleShape)
+                  .background(
+                    Brush.linearGradient(
+                      listOf(
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.tertiary,
+                      ),
                     ),
                   ),
-                ),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(
-                imageVector = Icons.Filled.GraphicEq,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(16.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.GraphicEq,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onPrimary,
+                  modifier = Modifier.size(16.dp),
+                )
+              }
+              Spacer(Modifier.width(10.dp))
+              Text(
+                text = "Aeri",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
               )
             }
-            Spacer(Modifier.width(10.dp))
-            Text(
-              text = "Aeri",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-            )
-          }
-        },
-        actions = {
-          IconButton(
-            onClick = { showLoginWebView = true },
-            modifier = Modifier.testTag("account_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.Person,
-              contentDescription = if (hasSavedSession) "Akun Google terhubung" else "Masuk Google",
-              tint = if (hasSavedSession) {
-                MaterialTheme.colorScheme.primary
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-              },
-            )
-          }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(
-          containerColor = MaterialTheme.colorScheme.background,
-        ),
-      )
+          },
+          actions = {
+            IconButton(
+              onClick = { showLoginWebView = true },
+              modifier = Modifier.testTag("account_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Person,
+                contentDescription = if (hasSavedSession) "Akun Google terhubung" else "Masuk Google",
+                tint = if (hasSavedSession) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+              )
+            }
+          },
+          colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background,
+          ),
+        )
+      }
     },
     bottomBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         MiniPlayerBar(
           state = playerState,
+          onClick = { showNowPlaying = true },
           onTogglePlay = { viewModel.togglePlayPause() },
           onNext = { viewModel.playNext() },
         )
@@ -209,7 +225,12 @@ fun AeriApp(viewModel: AeriViewModel) {
             val selected = tab == selectedTab
             NavigationBarItem(
               selected = selected,
-              onClick = { selectedTab = tab },
+              onClick = {
+                if (collectionState !is CollectionDetailState.Closed) {
+                  viewModel.closeCollection()
+                }
+                selectedTab = tab
+              },
               modifier = Modifier.testTag(tab.testTag),
               icon = {
                 Icon(
@@ -236,142 +257,92 @@ fun AeriApp(viewModel: AeriViewModel) {
           .fillMaxSize()
           .widthIn(max = 600.dp),
       ) {
-        when (selectedTab) {
-          AeriTab.Home -> HomeScreen(
-            coreState = coreState,
-            homeState = homeState,
+        if (collectionState !is CollectionDetailState.Closed) {
+          CollectionDetailScreen(
+            state = collectionState,
             currentVideoId = playerState.currentVideoId,
-            hasSavedSession = hasSavedSession,
-            onSignInClick = { showLoginWebView = true },
-            onLogoutClick = { viewModel.logout() },
-            onWarmSolverClick = { viewModel.warmSolver() },
-            onRetryHome = { viewModel.loadHome(force = true) },
-            onTrackClick = { track, list -> viewModel.playTrack(track, list) },
-            onCardClick = { card -> viewModel.playCard(card) },
-          )
-
-          AeriTab.Explore -> PlaceholderTabContent(
-            icon = Icons.Filled.Explore,
-            title = "Jelajah",
-            subtitle = "Mood, tangga lagu, dan rilis baru akan ditambahkan setelah MVP Beranda & Cari stabil.",
-          )
-
-          AeriTab.Search -> SearchScreen(
-            query = searchQuery,
-            searchState = searchState,
-            currentVideoId = playerState.currentVideoId,
-            onQueryChange = { searchQuery = it },
-            onSubmitSearch = { viewModel.search(it) },
+            onBack = { viewModel.closeCollection() },
+            onRetry = { id, title -> viewModel.openCollection(id, title) },
+            onPlayAll = { tracks -> viewModel.playAll(tracks) },
+            onShufflePlay = { tracks -> viewModel.shufflePlay(tracks) },
             onTrackClick = { track, list -> viewModel.playTrack(track, list) },
           )
+        } else {
+          when (selectedTab) {
+            AeriTab.Home -> HomeScreen(
+              coreState = coreState,
+              homeState = homeState,
+              currentVideoId = playerState.currentVideoId,
+              hasSavedSession = hasSavedSession,
+              onSignInClick = { showLoginWebView = true },
+              onLogoutClick = { viewModel.logout() },
+              onWarmSolverClick = { viewModel.warmSolver() },
+              onRetryHome = { viewModel.loadHome(force = true) },
+              onTrackClick = { track, list -> viewModel.playTrack(track, list) },
+              onCardClick = { card -> viewModel.playCard(card) },
+            )
 
-          AeriTab.Library -> LibraryTabContent(
-            hasSavedSession = hasSavedSession,
-            onSignInClick = { showLoginWebView = true },
-            onLogoutClick = { viewModel.logout() },
-          )
+            AeriTab.Explore -> ExploreScreen(
+              coreState = coreState,
+              exploreState = exploreState,
+              moodState = moodState,
+              currentVideoId = playerState.currentVideoId,
+              onRefresh = { viewModel.refreshExplore() },
+              onMoodClick = { mood -> viewModel.openMood(mood) },
+              onCloseMood = { viewModel.closeMood() },
+              onTrackClick = { track, list -> viewModel.playTrack(track, list) },
+              onCardClick = { card -> viewModel.playCard(card) },
+            )
+
+            AeriTab.Search -> SearchScreen(
+              query = searchQuery,
+              searchState = searchState,
+              currentVideoId = playerState.currentVideoId,
+              onQueryChange = { searchQuery = it },
+              onSubmitSearch = { viewModel.search(it) },
+              onTrackClick = { track, list -> viewModel.playTrack(track, list) },
+            )
+
+            AeriTab.Library -> LibraryScreen(
+              coreState = coreState,
+              libraryState = libraryState,
+              hasSavedSession = hasSavedSession,
+              onSignInClick = { showLoginWebView = true },
+              onLogoutClick = { viewModel.logout() },
+              onRefresh = { viewModel.refreshLibrary() },
+              onCardClick = { card -> viewModel.playCard(card) },
+              onLikedSongsClick = { viewModel.openCollection("LM", "Lagu yang Disukai") },
+            )
+          }
         }
       }
     }
   }
-}
 
-@Composable
-private fun LibraryTabContent(
-  hasSavedSession: Boolean,
-  onSignInClick: () -> Unit,
-  onLogoutClick: () -> Unit,
-) {
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .padding(horizontal = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    Spacer(Modifier.height(4.dp))
-    Card(
-      shape = RoundedCornerShape(20.dp),
-      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(
-        modifier = Modifier.padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Text(
-          text = if (hasSavedSession) "Akun Google Terhubung" else "Mode Tamu",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-          text = if (hasSavedSession) {
-            "Cookie sesi disimpan terenkripsi di Android Keystore (AES-GCM)."
-          } else {
-            "Masuk untuk menyinkronkan playlist, lagu disukai, dan akses audio HQ Premium."
-          },
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(
-          onClick = if (hasSavedSession) onLogoutClick else onSignInClick,
-          modifier = Modifier.testTag("library_auth_button"),
-        ) {
-          Text(if (hasSavedSession) "Keluar" else "Masuk dengan Google")
-        }
-      }
-    }
-    PlaceholderTabContent(
-      icon = Icons.Filled.LibraryMusic,
-      title = "Playlist & Koleksi",
-      subtitle = "Daftar playlist dan lagu tersimpan akan menyusul setelah MVP mode tamu selesai diuji.",
+  if (showNowPlaying) {
+    NowPlayingSheet(
+      state = playerState,
+      lyricsState = lyricsState,
+      onDismiss = { showNowPlaying = false },
+      onTogglePlay = { viewModel.togglePlayPause() },
+      onNext = { viewModel.playNext() },
+      onPrevious = { viewModel.playPrevious() },
+      onSeekTo = { targetMs -> viewModel.seekTo(targetMs) },
+      onToggleShuffle = { viewModel.toggleShuffle() },
+      onCycleRepeat = { viewModel.cycleRepeatMode() },
+      onRetryLyrics = {
+        viewModel.activeTrackOrNull()?.let { viewModel.loadLyricsFor(it, force = true) }
+      },
+      onOpenQueue = { showQueueSheet = true },
     )
   }
-}
 
-@Composable
-private fun PlaceholderTabContent(
-  icon: ImageVector,
-  title: String,
-  subtitle: String,
-) {
-  Card(
-    shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 16.dp, vertical = 8.dp),
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(24.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Box(
-        modifier = Modifier
-          .size(52.dp)
-          .clip(CircleShape)
-          .background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(26.dp),
-        )
-      }
-      Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-      )
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
+  if (showQueueSheet) {
+    QueueSheet(
+      state = playerState,
+      onDismiss = { showQueueSheet = false },
+      onPlayIndex = { idx -> viewModel.playQueueItem(idx) },
+      onRemoveIndex = { idx -> viewModel.removeFromQueue(idx) },
+    )
   }
 }

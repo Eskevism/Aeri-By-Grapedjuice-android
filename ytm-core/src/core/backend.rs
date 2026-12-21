@@ -12,13 +12,16 @@ use std::time::{Duration, Instant};
 
 use crate::core::innertube::{self, Refused, Want};
 use crate::core::jsc;
+use crate::core::lyrics;
 use crate::core::model;
+use crate::core::sponsorblock;
 use crate::core::stream_net;
 use crate::core::ytm;
 use crate::core::ytmapi::Api;
 use crate::ffi::types::{
-    AudioCodec, AudioQualityPref, Card, LinkTarget, ResolvedAudio, Shelf, ShelfKind, StreamOrigin,
-    Track,
+    AudioCodec, AudioQualityPref, Card, CollectionDetail, CollectionKind, ExplorePage,
+    LibraryPage, LinkTarget, LyricLine, LyricsResult, LyricsSync, MoodItem, ResolvedAudio, Shelf,
+    ShelfKind, SkipSegment, StreamOrigin, Track,
 };
 
 const REFUSAL_KEPT: Duration = Duration::from_secs(10 * 60);
@@ -47,6 +50,7 @@ impl Refusals {
 pub struct Backend {
     pub api: Arc<Api>,
     pub solver: Arc<jsc::Solver>,
+    lyrics_client: lyrics::Client,
     visionos_hls: AtomicBool,
     refusals: Refusals,
 }
@@ -56,6 +60,7 @@ impl Backend {
         Self {
             api,
             solver,
+            lyrics_client: lyrics::Client::new(),
             visionos_hls: AtomicBool::new(false),
             refusals: Refusals::default(),
         }
@@ -89,11 +94,106 @@ impl Backend {
             return Ok(Vec::new());
         }
         let auth = self.api.account().is_some();
-        let mut tracks = ytm::search_songs(&self.api, q, auth).await?;
-        if tracks.is_empty() {
-            tracks = ytm::search_videos(&self.api, q, auth).await?;
-        }
+        let tracks = ytm::search_songs(&self.api, q, auth).await?;
         Ok(tracks.into_iter().map(track_to_ffi).collect())
+    }
+
+    pub async fn explore_page(&self) -> anyhow::Result<ExplorePage> {
+        let auth = self.api.account().is_some();
+        let page = ytm::explore(&self.api, auth).await?;
+        Ok(ExplorePage {
+            moods: page
+                .moods
+                .into_iter()
+                .map(|m| MoodItem {
+                    title: m.title,
+                    browse_id: m.browse_id,
+                    params: m.params,
+                    stripe_color: m.stripe_color,
+                })
+                .collect(),
+            shelves: page.shelves.into_iter().map(shelf_to_ffi).collect(),
+        })
+    }
+
+    pub async fn browse_mood(
+        &self,
+        browse_id: &str,
+        params: Option<&str>,
+    ) -> anyhow::Result<Vec<Shelf>> {
+        let auth = self.api.account().is_some();
+        let shelves = ytm::mood_page(&self.api, browse_id, params, auth).await?;
+        Ok(shelves.into_iter().map(shelf_to_ffi).collect())
+    }
+
+    pub async fn library_page(&self) -> anyhow::Result<LibraryPage> {
+        let auth = self.api.account().is_some();
+        let page = ytm::library(&self.api, auth).await?;
+        Ok(LibraryPage {
+            playlists: page.playlists.into_iter().map(card_to_ffi).collect(),
+            albums: page.albums.into_iter().map(card_to_ffi).collect(),
+            artists: page.artists.into_iter().map(card_to_ffi).collect(),
+        })
+    }
+
+    pub async fn open_collection(&self, browse_id: &str) -> anyhow::Result<CollectionDetail> {
+        let auth = self.api.account().is_some();
+        let detail = ytm::collection(&self.api, browse_id, auth).await?;
+        let kind = match detail.kind {
+            ytm::CollectionKind::Playlist => CollectionKind::Playlist,
+            ytm::CollectionKind::Album => CollectionKind::Album,
+            ytm::CollectionKind::Artist => CollectionKind::Artist,
+        };
+        Ok(CollectionDetail {
+            id: detail.id,
+            kind,
+            title: detail.title,
+            subtitle: detail.subtitle,
+            description: detail.description,
+            thumbnail_url: best_thumb_url(&detail.thumbs, 544),
+            tracks: detail.tracks.into_iter().map(track_to_ffi).collect(),
+        })
+    }
+
+    pub async fn fetch_lyrics(
+        &self,
+        video_id: &str,
+        title: &str,
+        artist: &str,
+        album: Option<&str>,
+        duration_secs: Option<u32>,
+    ) -> anyhow::Result<Option<LyricsResult>> {
+        let bare = lyrics::bare_song_title(title);
+        let main = lyrics::main_artist_name(artist);
+        let query = lyrics::Query {
+            video_id,
+            song: title,
+            artist,
+            album,
+            duration: duration_secs,
+            bare_song: &bare,
+            main_artist: &main,
+        };
+        let auth = self.api.account().is_some();
+        let http = self.api.http();
+        let result = self
+            .lyrics_client
+            .fetch(&http, &query, ytm::lyrics(&self.api, video_id, auth))
+            .await?;
+        Ok(result.map(lyrics_to_ffi))
+    }
+
+    pub async fn skip_segments(&self, video_id: &str) -> anyhow::Result<Vec<SkipSegment>> {
+        let http = self.api.http();
+        let segs = sponsorblock::segments(&http, video_id).await?;
+        Ok(segs
+            .into_iter()
+            .map(|s| SkipSegment {
+                start_ms: (s.start.max(0.0) * 1000.0).round() as u64,
+                end_ms: (s.end.max(0.0) * 1000.0).round() as u64,
+                video_duration_secs: s.video_duration,
+            })
+            .collect())
     }
 
     pub async fn resolve_audio(
@@ -334,5 +434,33 @@ fn shelf_to_ffi(s: model::Shelf) -> Shelf {
             cards: cards.into_iter().map(card_to_ffi).collect(),
             tracks: Vec::new(),
         },
+    }
+}
+
+fn lyrics_to_ffi(l: lyrics::Lyrics) -> LyricsResult {
+    let sync = match l.sync {
+        lyrics::Sync::None => LyricsSync::None,
+        lyrics::Sync::Line => LyricsSync::Line,
+        lyrics::Sync::Word => LyricsSync::Word,
+    };
+    let lines = l
+        .lines
+        .into_iter()
+        .map(|line| {
+            let end_ms = line.end();
+            let text = line.display_text();
+            LyricLine {
+                start_ms: line.start,
+                end_ms,
+                text,
+                instrumental: line.instrumental,
+            }
+        })
+        .collect();
+    LyricsResult {
+        provider_name: l.provider.name().to_owned(),
+        sync,
+        lines,
+        songwriters: l.songwriters,
     }
 }

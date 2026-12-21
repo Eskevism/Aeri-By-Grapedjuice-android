@@ -1,0 +1,529 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.core.CoreState
+import com.example.ui.LibraryUiState
+import uniffi.ytm_core.Card
+import uniffi.ytm_core.LinkTarget
+
+@Composable
+fun LibraryScreen(
+  coreState: CoreState,
+  libraryState: LibraryUiState,
+  hasSavedSession: Boolean,
+  onSignInClick: () -> Unit,
+  onLogoutClick: () -> Unit,
+  onRefresh: () -> Unit,
+  onCardClick: (Card) -> Unit,
+  onLikedSongsClick: () -> Unit,
+) {
+  LazyColumn(
+    modifier = Modifier
+      .fillMaxSize()
+      .testTag("library_list"),
+    contentPadding = PaddingValues(bottom = 28.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    item(key = "library_header") {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Koleksi",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "Playlist, lagu disukai, album, dan artis tersimpan",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        if (hasSavedSession) {
+          IconButton(
+            onClick = onRefresh,
+            modifier = Modifier.testTag("library_refresh_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Refresh,
+              contentDescription = "Muat ulang Koleksi",
+            )
+          }
+        }
+      }
+    }
+
+    item(key = "library_auth_card") {
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp),
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(44.dp)
+              .clip(CircleShape)
+              .background(
+                if (hasSavedSession) {
+                  MaterialTheme.colorScheme.primaryContainer
+                } else {
+                  MaterialTheme.colorScheme.surfaceVariant
+                },
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Person,
+              contentDescription = null,
+              tint = if (hasSavedSession) {
+                MaterialTheme.colorScheme.primary
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            )
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (hasSavedSession) "Akun Google terhubung" else "Belum masuk akun",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = if (hasSavedSession) {
+                "Playlist dan koleksi disinkronkan dari akun Anda."
+              } else {
+                "Masuk untuk melihat playlist, lagu disukai, dan album."
+              },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          if (hasSavedSession) {
+            OutlinedButton(
+              onClick = onLogoutClick,
+              modifier = Modifier.testTag("library_auth_button"),
+            ) {
+              Text("Keluar")
+            }
+          } else {
+            Button(
+              onClick = onSignInClick,
+              modifier = Modifier.testTag("library_auth_button"),
+            ) {
+              Text("Masuk")
+            }
+          }
+        }
+      }
+    }
+
+    if (!hasSavedSession) {
+      item(key = "library_guest_empty") {
+        Card(
+          shape = RoundedCornerShape(20.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Box(
+              modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.LibraryMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp),
+              )
+            }
+            Text(
+              text = "Koleksi Anda akan muncul di sini",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = "Anda tetap bisa mencari dan memutar lagu gratis dari tab Beranda, Jelajah, dan Cari tanpa masuk.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+      return@LazyColumn
+    }
+
+    item(key = "liked_music_card") {
+      Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp)
+          .clip(RoundedCornerShape(18.dp))
+          .clickable(onClick = onLikedSongsClick)
+          .testTag("liked_songs_card"),
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier = Modifier
+              .size(56.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                Brush.linearGradient(
+                  listOf(
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.primaryContainer,
+                  ),
+                ),
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Favorite,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onPrimary,
+              modifier = Modifier.size(26.dp),
+            )
+          }
+          Spacer(Modifier.width(14.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Lagu yang Disukai",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "Daftar putar otomatis dari akun Anda",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    }
+
+    if (coreState !is CoreState.Ready) {
+      return@LazyColumn
+    }
+
+    when (libraryState) {
+      LibraryUiState.Idle, LibraryUiState.Loading -> {
+        item(key = "library_loading") {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(vertical = 36.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+          }
+        }
+      }
+
+      is LibraryUiState.Error -> {
+        item(key = "library_error") {
+          Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp),
+          ) {
+            Column(
+              modifier = Modifier.padding(20.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Text(
+                text = "Gagal memuat Koleksi",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+              )
+              Text(
+                text = libraryState.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Button(onClick = onRefresh) {
+                Text("Coba lagi")
+              }
+            }
+          }
+        }
+      }
+
+      is LibraryUiState.Success -> {
+        val playlists = libraryState.page.playlists.filterNot { card ->
+          val target = card.target
+          target is LinkTarget.Playlist && (target.playlistId == "LM" || target.playlistId == "VLLM")
+        }
+        val albums = libraryState.page.albums
+        val artists = libraryState.page.artists
+
+        if (playlists.isNotEmpty()) {
+          item(key = "playlists_header") {
+            SectionTitle(icon = Icons.Filled.QueueMusic, title = "Playlist Anda")
+          }
+          items(
+            items = playlists,
+            key = { p -> "pl_${p.title}_${p.hashCode()}" },
+          ) { card ->
+            CollectionListRow(
+              card = card,
+              onClick = { onCardClick(card) },
+              modifier = Modifier.padding(horizontal = 16.dp),
+            )
+          }
+        }
+
+        if (albums.isNotEmpty()) {
+          item(key = "albums_header") {
+            SectionTitle(icon = Icons.Filled.Album, title = "Album Tersimpan")
+          }
+          item(key = "albums_row") {
+            LazyRow(
+              contentPadding = PaddingValues(horizontal = 12.dp),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              items(
+                items = albums,
+                key = { a -> "al_${a.title}_${a.hashCode()}" },
+              ) { card ->
+                ShelfCardItem(
+                  card = card,
+                  isCurrent = false,
+                  onClick = { onCardClick(card) },
+                )
+              }
+            }
+          }
+        }
+
+        if (artists.isNotEmpty()) {
+          item(key = "artists_header") {
+            SectionTitle(icon = Icons.Filled.Person, title = "Artis Tersimpan")
+          }
+          item(key = "artists_row") {
+            LazyRow(
+              contentPadding = PaddingValues(horizontal = 12.dp),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              items(
+                items = artists,
+                key = { ar -> "ar_${ar.title}_${ar.hashCode()}" },
+              ) { card ->
+                ArtistCircleCard(
+                  card = card,
+                  onClick = { onCardClick(card) },
+                )
+              }
+            }
+          }
+        }
+
+        if (playlists.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
+          item(key = "library_empty") {
+            Text(
+              text = "Belum ada playlist, album, atau artis tersimpan lainnya di akun ini.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 16.dp),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SectionTitle(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  title: String,
+) {
+  Row(
+    modifier = Modifier.padding(horizontal = 16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.size(20.dp),
+    )
+    Text(
+      text = title,
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.Bold,
+    )
+  }
+}
+
+@Composable
+private fun CollectionListRow(
+  card: Card,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.surface,
+    shape = RoundedCornerShape(14.dp),
+    modifier = modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
+      .testTag("collection_row_${card.title}"),
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      ArtworkBox(
+        url = card.thumbnailUrl,
+        contentDescription = card.title,
+        modifier = Modifier.size(52.dp),
+        cornerRadiusDp = 10,
+      )
+      Spacer(Modifier.width(12.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = card.title,
+          style = MaterialTheme.typography.bodyLarge,
+          fontWeight = FontWeight.Medium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        if (card.subtitle.isNotBlank()) {
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = card.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ArtistCircleCard(
+  card: Card,
+  onClick: () -> Unit,
+) {
+  Column(
+    modifier = Modifier
+      .width(104.dp)
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
+      .padding(4.dp)
+      .testTag("artist_card_${card.title}"),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    ArtworkBox(
+      url = card.thumbnailUrl,
+      contentDescription = card.title,
+      modifier = Modifier
+        .size(88.dp)
+        .clip(CircleShape),
+      cornerRadiusDp = 44,
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+      text = card.title,
+      style = MaterialTheme.typography.bodySmall,
+      fontWeight = FontWeight.SemiBold,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}

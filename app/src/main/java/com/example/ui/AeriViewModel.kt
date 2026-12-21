@@ -19,27 +19,72 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.core.CoreRepository
 import com.example.core.CoreState
+import com.example.playback.PlaybackBridge
 import com.example.playback.PlaybackService
 import com.example.playback.YtmOkHttpFactory
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.ytm_core.AudioCodec
 import uniffi.ytm_core.Card
+import uniffi.ytm_core.CollectionDetail
+import uniffi.ytm_core.ExplorePage
+import uniffi.ytm_core.LibraryPage
+import uniffi.ytm_core.LinkTarget
+import uniffi.ytm_core.LyricsResult
+import uniffi.ytm_core.MoodItem
 import uniffi.ytm_core.ParsedLink
 import uniffi.ytm_core.ResolvedAudio
 import uniffi.ytm_core.Shelf
+import uniffi.ytm_core.SkipSegment
 import uniffi.ytm_core.StreamOrigin
 import uniffi.ytm_core.Track
+
+enum class RepeatMode {
+  OFF,
+  ALL,
+  ONE,
+}
 
 sealed interface HomeUiState {
   data object Idle : HomeUiState
   data object Loading : HomeUiState
   data class Success(val shelves: List<Shelf>) : HomeUiState
   data class Error(val message: String) : HomeUiState
+}
+
+sealed interface ExploreUiState {
+  data object Idle : ExploreUiState
+  data object Loading : ExploreUiState
+  data class Success(val page: ExplorePage) : ExploreUiState
+  data class Error(val message: String) : ExploreUiState
+}
+
+sealed interface MoodDetailState {
+  data object Closed : MoodDetailState
+  data class Loading(val mood: MoodItem) : MoodDetailState
+  data class Success(val mood: MoodItem, val shelves: List<Shelf>) : MoodDetailState
+  data class Error(val mood: MoodItem, val message: String) : MoodDetailState
+}
+
+sealed interface LibraryUiState {
+  data object Idle : LibraryUiState
+  data object Loading : LibraryUiState
+  data class Success(val page: LibraryPage) : LibraryUiState
+  data class Error(val message: String) : LibraryUiState
+}
+
+sealed interface CollectionDetailState {
+  data object Closed : CollectionDetailState
+  data class Loading(val title: String) : CollectionDetailState
+  data class Success(val detail: CollectionDetail) : CollectionDetailState
+  data class Error(val title: String, val browseId: String, val message: String) :
+    CollectionDetailState
 }
 
 sealed interface SearchUiState {
@@ -49,6 +94,14 @@ sealed interface SearchUiState {
   data class Error(val query: String, val message: String) : SearchUiState
 }
 
+sealed interface LyricsUiState {
+  data object Idle : LyricsUiState
+  data class Loading(val videoId: String) : LyricsUiState
+  data class Success(val videoId: String, val lyrics: LyricsResult) : LyricsUiState
+  data class Empty(val videoId: String) : LyricsUiState
+  data class Error(val videoId: String, val message: String) : LyricsUiState
+}
+
 data class PlayerUiState(
   val connected: Boolean = false,
   val isPlaying: Boolean = false,
@@ -56,9 +109,15 @@ data class PlayerUiState(
   val isResolving: Boolean = false,
   val currentVideoId: String? = null,
   val title: String = "Belum ada lagu diputar",
-  val subtitle: String = "Pilih lagu dari Beranda atau Cari",
+  val subtitle: String = "Pilih lagu dari Beranda, Jelajah, atau Cari",
   val artworkUrl: String? = null,
   val qualityBadge: String? = null,
+  val positionMs: Long = 0L,
+  val durationMs: Long = 0L,
+  val shuffleEnabled: Boolean = false,
+  val repeatMode: RepeatMode = RepeatMode.OFF,
+  val queue: List<Track> = emptyList(),
+  val queueIndex: Int = -1,
   val hasNext: Boolean = false,
   val hasPrevious: Boolean = false,
 )
@@ -73,8 +132,23 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private val _homeState = MutableStateFlow<HomeUiState>(HomeUiState.Idle)
   val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
 
+  private val _exploreState = MutableStateFlow<ExploreUiState>(ExploreUiState.Idle)
+  val exploreState: StateFlow<ExploreUiState> = _exploreState.asStateFlow()
+
+  private val _moodState = MutableStateFlow<MoodDetailState>(MoodDetailState.Closed)
+  val moodState: StateFlow<MoodDetailState> = _moodState.asStateFlow()
+
+  private val _libraryState = MutableStateFlow<LibraryUiState>(LibraryUiState.Idle)
+  val libraryState: StateFlow<LibraryUiState> = _libraryState.asStateFlow()
+
+  private val _collectionState = MutableStateFlow<CollectionDetailState>(CollectionDetailState.Closed)
+  val collectionState: StateFlow<CollectionDetailState> = _collectionState.asStateFlow()
+
   private val _searchState = MutableStateFlow<SearchUiState>(SearchUiState.Idle)
   val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
+
+  private val _lyricsState = MutableStateFlow<LyricsUiState>(LyricsUiState.Idle)
+  val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
 
   private val _playerState = MutableStateFlow(PlayerUiState())
   val playerState: StateFlow<PlayerUiState> = _playerState.asStateFlow()
@@ -84,23 +158,64 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   private var activeTrack: Track? = null
   private var activeStream: ResolvedAudio? = null
+  private var originalQueue: List<Track> = emptyList()
   private var queue: List<Track> = emptyList()
   private var queueIndex: Int = -1
+  private var shuffleEnabled: Boolean = false
+  private var repeatMode: RepeatMode = RepeatMode.OFF
   private var hlsRetryForVideoId: String? = null
 
   private var homeJob: Job? = null
+  private var exploreJob: Job? = null
+  private var moodJob: Job? = null
+  private var libraryJob: Job? = null
+  private var collectionJob: Job? = null
   private var searchJob: Job? = null
   private var resolveJob: Job? = null
+  private var lyricsJob: Job? = null
+  private var progressJob: Job? = null
+
+  private val bridgeListener = object : PlaybackBridge.Listener {
+    override fun hasNext(): Boolean = hasNextTrack()
+    override fun hasPrevious(): Boolean = hasPreviousTrack()
+    override fun onSkipToNext() {
+      playNext()
+    }
+
+    override fun onSkipToPrevious() {
+      playPrevious()
+    }
+
+    override suspend fun fetchSkipSegments(videoId: String): List<SkipSegment> {
+      return repository.fetchSkipSegments(videoId).getOrDefault(emptyList())
+    }
+
+    override fun onSponsorSkipped() {
+      repository.postNotice("Segmen non-musik dilewati otomatis (SponsorBlock)")
+    }
+  }
 
   private val playerListener = object : Player.Listener {
     override fun onIsPlayingChanged(isPlaying: Boolean) {
       updatePlayerState()
+      if (isPlaying) {
+        startProgressTicker()
+      } else {
+        stopProgressTicker()
+      }
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
       updatePlayerState()
-      if (playbackState == Player.STATE_ENDED && hasNextTrack()) {
-        playNext()
+      if (playbackState == Player.STATE_ENDED) {
+        if (repeatMode == RepeatMode.ONE) {
+          mediaController?.let { ctrl ->
+            ctrl.seekTo(0L)
+            ctrl.play()
+          }
+        } else if (hasNextTrack()) {
+          playNext()
+        }
       }
     }
 
@@ -142,10 +257,13 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   init {
+    PlaybackBridge.attach(bridgeListener)
     repository.initialize()
     connectMediaController()
     if (repository.state.value is CoreState.Ready) {
       loadHome()
+      loadExplore()
+      loadLibrary()
     }
   }
 
@@ -161,10 +279,41 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
           mediaController = controller
           controller.addListener(playerListener)
           updatePlayerState()
+          if (controller.isPlaying) {
+            startProgressTicker()
+          }
         }
       },
       ContextCompat.getMainExecutor(context),
     )
+  }
+
+  private fun startProgressTicker() {
+    if (progressJob?.isActive == true) return
+    progressJob = viewModelScope.launch {
+      while (isActive) {
+        val ctrl = mediaController ?: break
+        val pos = ctrl.currentPosition.coerceAtLeast(0L)
+        val dur = resolvedDurationMs(ctrl)
+        val current = _playerState.value
+        if (current.positionMs != pos || current.durationMs != dur) {
+          _playerState.value = current.copy(positionMs = pos, durationMs = dur)
+        }
+        delay(250L)
+      }
+    }
+  }
+
+  private fun stopProgressTicker() {
+    progressJob?.cancel()
+    progressJob = null
+  }
+
+  private fun resolvedDurationMs(ctrl: MediaController?): Long {
+    val fromPlayer = ctrl?.duration?.takeIf { it > 0L }
+    if (fromPlayer != null) return fromPlayer
+    val fromTrack = activeTrack?.durationSecs?.toLong()?.times(1000L)
+    return fromTrack?.takeIf { it > 0L } ?: 0L
   }
 
   fun loadHome(force: Boolean = false) {
@@ -181,6 +330,83 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
           _homeState.value = HomeUiState.Error(err.message ?: "Gagal memuat Beranda.")
         }
     }
+  }
+
+  fun loadExplore(force: Boolean = false) {
+    if (!force && _exploreState.value is ExploreUiState.Success) return
+    if (repository.state.value !is CoreState.Ready) return
+    exploreJob?.cancel()
+    _exploreState.value = ExploreUiState.Loading
+    exploreJob = viewModelScope.launch {
+      repository.loadExplore()
+        .onSuccess { page ->
+          _exploreState.value = ExploreUiState.Success(page)
+        }
+        .onFailure { err ->
+          _exploreState.value = ExploreUiState.Error(err.message ?: "Gagal memuat Jelajah.")
+        }
+    }
+  }
+
+  fun openMood(mood: MoodItem) {
+    moodJob?.cancel()
+    _moodState.value = MoodDetailState.Loading(mood)
+    moodJob = viewModelScope.launch {
+      repository.browseMood(mood.browseId, mood.params)
+        .onSuccess { shelves ->
+          _moodState.value = MoodDetailState.Success(mood, shelves)
+        }
+        .onFailure { err ->
+          _moodState.value = MoodDetailState.Error(
+            mood,
+            err.message ?: "Gagal memuat kategori ${mood.title}.",
+          )
+        }
+    }
+  }
+
+  fun closeMood() {
+    moodJob?.cancel()
+    _moodState.value = MoodDetailState.Closed
+  }
+
+  fun loadLibrary(force: Boolean = false) {
+    if (!force && _libraryState.value is LibraryUiState.Success) return
+    if (repository.state.value !is CoreState.Ready) return
+    libraryJob?.cancel()
+    _libraryState.value = LibraryUiState.Loading
+    libraryJob = viewModelScope.launch {
+      repository.loadLibrary()
+        .onSuccess { page ->
+          _libraryState.value = LibraryUiState.Success(page)
+        }
+        .onFailure { err ->
+          _libraryState.value = LibraryUiState.Error(err.message ?: "Gagal memuat Koleksi.")
+        }
+    }
+  }
+
+  fun openCollection(browseId: String, title: String = "Memuat koleksi…") {
+    collectionJob?.cancel()
+    _collectionState.value = CollectionDetailState.Loading(title)
+    collectionJob = viewModelScope.launch {
+      repository.openCollection(browseId)
+        .onSuccess { detail ->
+          _collectionState.value = CollectionDetailState.Success(detail)
+        }
+        .onFailure { err ->
+          _collectionState.value = CollectionDetailState.Error(
+            title = title,
+            browseId = browseId,
+            message = err.message ?: "Gagal membuka koleksi.",
+          )
+        }
+    }
+  }
+
+  fun closeCollection() {
+    collectionJob?.cancel()
+    _collectionState.value = CollectionDetailState.Closed
   }
 
   fun search(rawQuery: String) {
@@ -211,6 +437,15 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
         playTrack(linkTrack, listOf(linkTrack))
         return@launch
       }
+      if (parsed is ParsedLink.Page) {
+        when (val target = parsed.target) {
+          is LinkTarget.Album -> openCollection(target.browseId, "Album")
+          is LinkTarget.Artist -> openCollection(target.browseId, "Artis")
+          is LinkTarget.Playlist -> openCollection(target.playlistId, "Playlist")
+        }
+        _searchState.value = SearchUiState.Idle
+        return@launch
+      }
 
       repository.searchTracks(query)
         .onSuccess { tracks ->
@@ -224,30 +459,62 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   fun playCard(card: Card) {
     val videoId = card.videoId
-    if (videoId.isNullOrBlank()) {
-      repository.postNotice("Halaman Album/Artis/Playlist menyusul di tahap berikutnya.")
+    if (!videoId.isNullOrBlank()) {
+      val track = Track(
+        videoId = videoId,
+        title = card.title,
+        artist = card.subtitle.ifBlank { "YouTube Music" },
+        artistId = null,
+        album = null,
+        albumId = null,
+        durationSecs = null,
+        thumbnailUrl = card.thumbnailUrl,
+        explicit = false,
+        isVideo = false,
+      )
+      playTrack(track, listOf(track))
       return
     }
-    val track = Track(
-      videoId = videoId,
-      title = card.title,
-      artist = card.subtitle.ifBlank { "YouTube Music" },
-      artistId = null,
-      album = null,
-      albumId = null,
-      durationSecs = null,
-      thumbnailUrl = card.thumbnailUrl,
-      explicit = false,
-      isVideo = false,
-    )
-    playTrack(track, listOf(track))
+    when (val target = card.target) {
+      is LinkTarget.Album -> openCollection(target.browseId, card.title)
+      is LinkTarget.Artist -> openCollection(target.browseId, card.title)
+      is LinkTarget.Playlist -> openCollection(target.playlistId, card.title)
+      null -> repository.postNotice("Item ini belum memiliki tautan koleksi yang didukung.")
+    }
+  }
+
+  fun playAll(tracks: List<Track>, startIndex: Int = 0) {
+    if (tracks.isEmpty()) return
+    shuffleEnabled = false
+    originalQueue = tracks
+    queue = tracks
+    queueIndex = startIndex.coerceIn(0, tracks.lastIndex)
+    hlsRetryForVideoId = null
+    resolveAndPlay(queue[queueIndex], resumePositionMs = 0L)
+  }
+
+  fun shufflePlay(tracks: List<Track>) {
+    if (tracks.isEmpty()) return
+    shuffleEnabled = true
+    originalQueue = tracks
+    queue = tracks.shuffled()
+    queueIndex = 0
+    hlsRetryForVideoId = null
+    resolveAndPlay(queue[0], resumePositionMs = 0L)
   }
 
   fun playTrack(track: Track, newQueue: List<Track>? = null) {
     if (newQueue != null && newQueue.isNotEmpty()) {
-      queue = newQueue
-      queueIndex = newQueue.indexOfFirst { it.videoId == track.videoId }.coerceAtLeast(0)
+      originalQueue = newQueue
+      queue = if (shuffleEnabled && newQueue.size > 1) {
+        val rest = newQueue.filter { it.videoId != track.videoId }.shuffled()
+        listOf(track) + rest
+      } else {
+        newQueue
+      }
+      queueIndex = queue.indexOfFirst { it.videoId == track.videoId }.coerceAtLeast(0)
     } else if (queue.none { it.videoId == track.videoId }) {
+      originalQueue = listOf(track)
       queue = listOf(track)
       queueIndex = 0
     } else {
@@ -255,6 +522,98 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     }
     hlsRetryForVideoId = null
     resolveAndPlay(track, resumePositionMs = 0L)
+  }
+
+  fun playQueueItem(index: Int) {
+    if (index !in queue.indices) return
+    queueIndex = index
+    hlsRetryForVideoId = null
+    resolveAndPlay(queue[index], resumePositionMs = 0L)
+  }
+
+  fun removeFromQueue(index: Int) {
+    if (index !in queue.indices) return
+    val removed = queue[index]
+    val mutable = queue.toMutableList()
+    mutable.removeAt(index)
+    queue = mutable
+    originalQueue = originalQueue.filterNot { it.videoId == removed.videoId }
+    if (mutable.isEmpty()) {
+      queueIndex = -1
+    } else if (index < queueIndex) {
+      queueIndex -= 1
+    } else if (index == queueIndex) {
+      queueIndex = queueIndex.coerceAtMost(mutable.lastIndex)
+      resolveAndPlay(queue[queueIndex], resumePositionMs = 0L)
+      return
+    }
+    updatePlayerState()
+  }
+
+  fun toggleShuffle() {
+    val current = activeTrack
+    shuffleEnabled = !shuffleEnabled
+    if (queue.size > 1 && current != null) {
+      if (shuffleEnabled) {
+        val rest = originalQueue.filter { it.videoId != current.videoId }.shuffled()
+        queue = listOf(current) + rest
+        queueIndex = 0
+      } else {
+        queue = originalQueue.ifEmpty { queue }
+        queueIndex = queue.indexOfFirst { it.videoId == current.videoId }.coerceAtLeast(0)
+      }
+    }
+    updatePlayerState()
+  }
+
+  fun cycleRepeatMode() {
+    repeatMode = when (repeatMode) {
+      RepeatMode.OFF -> RepeatMode.ALL
+      RepeatMode.ALL -> RepeatMode.ONE
+      RepeatMode.ONE -> RepeatMode.OFF
+    }
+    updatePlayerState()
+  }
+
+  fun seekTo(targetMs: Long) {
+    val safeTarget = targetMs.coerceAtLeast(0L)
+    _playerState.value = _playerState.value.copy(positionMs = safeTarget)
+    mediaController?.seekTo(safeTarget)
+  }
+
+  fun loadLyricsFor(track: Track, force: Boolean = false) {
+    if (!force) {
+      val current = _lyricsState.value
+      if (current is LyricsUiState.Success && current.videoId == track.videoId) return
+      if (current is LyricsUiState.Empty && current.videoId == track.videoId) return
+      if (current is LyricsUiState.Loading && current.videoId == track.videoId) return
+    }
+    lyricsJob?.cancel()
+    _lyricsState.value = LyricsUiState.Loading(track.videoId)
+    lyricsJob = viewModelScope.launch {
+      repository.fetchLyrics(
+        videoId = track.videoId,
+        title = track.title,
+        artist = track.artist,
+        album = track.album,
+        durationSecs = track.durationSecs,
+      )
+        .onSuccess { result ->
+          if (activeTrack?.videoId != track.videoId) return@onSuccess
+          _lyricsState.value = if (result == null || result.lines.isEmpty()) {
+            LyricsUiState.Empty(track.videoId)
+          } else {
+            LyricsUiState.Success(track.videoId, result)
+          }
+        }
+        .onFailure { err ->
+          if (activeTrack?.videoId != track.videoId) return@onFailure
+          _lyricsState.value = LyricsUiState.Error(
+            track.videoId,
+            err.message ?: "Gagal memuat lirik.",
+          )
+        }
+    }
   }
 
   private fun resolveAndPlay(track: Track, resumePositionMs: Long) {
@@ -268,9 +627,16 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       subtitle = track.artist.ifBlank { "YouTube Music" },
       artworkUrl = track.thumbnailUrl,
       qualityBadge = null,
+      positionMs = resumePositionMs,
+      durationMs = track.durationSecs?.toLong()?.times(1000L) ?: 0L,
+      queue = queue,
+      queueIndex = queueIndex,
+      shuffleEnabled = shuffleEnabled,
+      repeatMode = repeatMode,
       hasNext = hasNextTrack(),
       hasPrevious = hasPreviousTrack(),
     )
+    loadLyricsFor(track)
 
     resolveJob = viewModelScope.launch {
       repository.resolveAudio(track.videoId)
@@ -333,12 +699,24 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     ctrl.play()
   }
 
-  private fun hasNextTrack(): Boolean = queue.isNotEmpty() && queueIndex in 0 until queue.lastIndex
-  private fun hasPreviousTrack(): Boolean = queue.isNotEmpty() && queueIndex > 0
+  private fun hasNextTrack(): Boolean {
+    if (queue.isEmpty()) return false
+    return queueIndex in 0 until queue.lastIndex || (repeatMode == RepeatMode.ALL && queue.size > 1)
+  }
+
+  private fun hasPreviousTrack(): Boolean {
+    if (queue.isEmpty()) return false
+    return queueIndex > 0 || (repeatMode == RepeatMode.ALL && queue.size > 1)
+  }
 
   fun playNext() {
-    if (!hasNextTrack()) return
-    queueIndex += 1
+    if (queue.isEmpty()) return
+    val nextIdx = when {
+      queueIndex in 0 until queue.lastIndex -> queueIndex + 1
+      repeatMode == RepeatMode.ALL -> 0
+      else -> return
+    }
+    queueIndex = nextIdx
     hlsRetryForVideoId = null
     resolveAndPlay(queue[queueIndex], resumePositionMs = 0L)
   }
@@ -346,33 +724,49 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun playPrevious() {
     val ctrl = mediaController
     if (ctrl != null && ctrl.currentPosition > 3_000L) {
-      ctrl.seekTo(0L)
+      seekTo(0L)
       return
     }
-    if (!hasPreviousTrack()) return
-    queueIndex -= 1
+    if (queue.isEmpty()) return
+    val prevIdx = when {
+      queueIndex > 0 -> queueIndex - 1
+      repeatMode == RepeatMode.ALL -> queue.lastIndex
+      else -> {
+        seekTo(0L)
+        return
+      }
+    }
+    queueIndex = prevIdx
     hlsRetryForVideoId = null
     resolveAndPlay(queue[queueIndex], resumePositionMs = 0L)
   }
 
   private fun updatePlayerState() {
-    val ctrl = mediaController ?: return
+    val ctrl = mediaController
     val track = activeTrack
-    val meta = ctrl.mediaMetadata
+    val meta = ctrl?.mediaMetadata
     val stream = activeStream
+    val pos = ctrl?.currentPosition?.coerceAtLeast(0L) ?: _playerState.value.positionMs
+    val dur = resolvedDurationMs(ctrl)
     _playerState.value = PlayerUiState(
-      connected = true,
-      isPlaying = ctrl.isPlaying,
-      isBuffering = ctrl.playbackState == Player.STATE_BUFFERING || _playerState.value.isResolving,
+      connected = ctrl != null,
+      isPlaying = ctrl?.isPlaying == true,
+      isBuffering = ctrl?.playbackState == Player.STATE_BUFFERING || _playerState.value.isResolving,
       isResolving = _playerState.value.isResolving,
-      currentVideoId = track?.videoId ?: ctrl.currentMediaItem?.mediaId,
-      title = track?.title ?: meta.title?.toString()?.takeIf { it.isNotBlank() }
+      currentVideoId = track?.videoId ?: ctrl?.currentMediaItem?.mediaId,
+      title = track?.title ?: meta?.title?.toString()?.takeIf { it.isNotBlank() }
         ?: "Belum ada lagu diputar",
       subtitle = track?.artist?.takeIf { it.isNotBlank() }
-        ?: meta.artist?.toString()?.takeIf { it.isNotBlank() }
-        ?: "Pilih lagu dari Beranda atau Cari",
-      artworkUrl = track?.thumbnailUrl ?: meta.artworkUri?.toString(),
+        ?: meta?.artist?.toString()?.takeIf { it.isNotBlank() }
+        ?: "Pilih lagu dari Beranda, Jelajah, atau Cari",
+      artworkUrl = track?.thumbnailUrl ?: meta?.artworkUri?.toString(),
       qualityBadge = stream?.let { formatQualityBadge(it) },
+      positionMs = pos,
+      durationMs = dur,
+      shuffleEnabled = shuffleEnabled,
+      repeatMode = repeatMode,
+      queue = queue,
+      queueIndex = queueIndex,
       hasNext = hasNextTrack(),
       hasPrevious = hasPreviousTrack(),
     )
@@ -406,17 +800,23 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       ctrl.pause()
     } else if (ctrl.mediaItemCount > 0) {
       ctrl.play()
+    } else {
+      activeTrack?.let { resolveAndPlay(it, resumePositionMs = 0L) }
     }
   }
 
   fun onCookieCaptured(cookieHeader: String) {
     repository.onCookieCaptured(cookieHeader)
     loadHome(force = true)
+    loadExplore(force = true)
+    loadLibrary(force = true)
   }
 
   fun logout() {
     repository.logout()
     loadHome(force = true)
+    loadExplore(force = true)
+    loadLibrary(force = true)
   }
 
   fun warmSolver() {
@@ -427,7 +827,19 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     repository.clearNotice()
   }
 
+  fun refreshLibrary() {
+    loadLibrary(force = true)
+  }
+
+  fun refreshExplore() {
+    loadExplore(force = true)
+  }
+
+  fun activeTrackOrNull(): Track? = activeTrack
+
   override fun onCleared() {
+    stopProgressTicker()
+    PlaybackBridge.detach(bridgeListener)
     mediaController?.removeListener(playerListener)
     controllerFuture?.let { MediaController.releaseFuture(it) }
     mediaController = null

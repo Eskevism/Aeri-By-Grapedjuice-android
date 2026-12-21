@@ -8,10 +8,10 @@ val ObsidianSurface = Color(0xFF171A24)
 val ObsidianSurfaceHigh = Color(0xFF212534)
 val ObsidianOutline = Color(0xFF2E3446)
 
-val CoralPrimary = Color(0xFFFF4F6D)
-val CoralPrimaryContainer = Color(0xFF4C1422)
+val CoralPrimary = Color(0xFFFF4E45)
+val CoralPrimaryContainer = Color(0xFF4C1613)
 val OnCoralPrimary = Color(0xFFFFFFFF)
-val OnCoralContainer = Color(0xFFFFD9DF)
+val OnCoralContainer = Color(0xFFFFDAD6)
 
 val MistSecondary = Color(0xFF9EA8C7)
 val MistSecondaryContainer = Color(0xFF283047)

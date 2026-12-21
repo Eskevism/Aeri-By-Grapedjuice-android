@@ -11,15 +11,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import uniffi.ytm_core.AudioQualityPref
+import uniffi.ytm_core.CollectionDetail
 import uniffi.ytm_core.CoreConfig
 import uniffi.ytm_core.CoreEvent
 import uniffi.ytm_core.CoreException
 import uniffi.ytm_core.CoreHandle
 import uniffi.ytm_core.CoreStatus
 import uniffi.ytm_core.EventListener
+import uniffi.ytm_core.ExplorePage
+import uniffi.ytm_core.LibraryPage
+import uniffi.ytm_core.LyricsResult
 import uniffi.ytm_core.ParsedLink
 import uniffi.ytm_core.ResolvedAudio
 import uniffi.ytm_core.Shelf
+import uniffi.ytm_core.SkipSegment
 import uniffi.ytm_core.StreamOrigin
 import uniffi.ytm_core.Track
 import java.io.File
@@ -164,6 +169,46 @@ class CoreRepository(context: Context) : EventListener {
     val core = handle ?: return@withContext Result.failure(unavailableCoreError())
     runCatching { core.searchTracks(query) }.recoverCatching { throw friendlyError(it) }
   }
+
+  suspend fun loadExplore(): Result<ExplorePage> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.explorePage() }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun browseMood(browseId: String, params: String?): Result<List<Shelf>> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.browseMood(browseId, params) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun loadLibrary(): Result<LibraryPage> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.libraryPage() }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun openCollection(browseId: String): Result<CollectionDetail> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.openCollection(browseId) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun fetchLyrics(
+    videoId: String,
+    title: String,
+    artist: String,
+    album: String?,
+    durationSecs: UInt?,
+  ): Result<LyricsResult?> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.fetchLyrics(videoId, title, artist, album, durationSecs) }
+      .recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun fetchSkipSegments(videoId: String): Result<List<SkipSegment>> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.success(emptyList())
+      runCatching { core.skipSegments(videoId) }.recoverCatching { throw friendlyError(it) }
+    }
 
   suspend fun resolveAudio(
     videoId: String,

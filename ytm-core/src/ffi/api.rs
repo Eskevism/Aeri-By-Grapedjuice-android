@@ -309,11 +309,87 @@ impl CoreHandle {
         })
     }
 
-    /// Searches YouTube Music songs (with video fallback if empty). Blocking; invoke on `Dispatchers.IO`.
+    /// Searches YouTube Music songs (audio-only). Blocking; invoke on `Dispatchers.IO`.
     pub fn search_tracks(&self, query: String) -> Result<Vec<Track>, CoreError> {
         catch(|| {
             self.rt
                 .block_on(self.backend.search_tracks(&query))
+                .map_err(map_err)
+        })
+    }
+
+    /// Fetches YouTube Music Explore (`FEmusic_explore`): moods, genres, charts, and new releases.
+    /// Blocking; invoke on `Dispatchers.IO`.
+    pub fn explore_page(&self) -> Result<ExplorePage, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.explore_page())
+                .map_err(map_err)
+        })
+    }
+
+    /// Fetches shelves for a mood, genre, charts, or new-releases destination.
+    /// Blocking; invoke on `Dispatchers.IO`.
+    pub fn browse_mood(
+        &self,
+        browse_id: String,
+        params: Option<String>,
+    ) -> Result<Vec<Shelf>, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.browse_mood(&browse_id, params.as_deref()))
+                .map_err(map_err)
+        })
+    }
+
+    /// Fetches signed-in Library (Liked Music, playlists, saved albums, saved artists).
+    /// Blocking; invoke on `Dispatchers.IO`.
+    pub fn library_page(&self) -> Result<LibraryPage, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.library_page())
+                .map_err(map_err)
+        })
+    }
+
+    /// Fetches a playlist, album, or artist detail page with tracks.
+    /// Blocking; invoke on `Dispatchers.IO`.
+    pub fn open_collection(&self, browse_id: String) -> Result<CollectionDetail, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.open_collection(&browse_id))
+                .map_err(map_err)
+        })
+    }
+
+    /// Fetches synced or plain lyrics directly inside `ytm-core`.
+    /// Blocking; invoke on `Dispatchers.IO`.
+    pub fn fetch_lyrics(
+        &self,
+        video_id: String,
+        title: String,
+        artist: String,
+        album: Option<String>,
+        duration_secs: Option<u32>,
+    ) -> Result<Option<LyricsResult>, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.fetch_lyrics(
+                    &video_id,
+                    &title,
+                    &artist,
+                    album.as_deref(),
+                    duration_secs,
+                ))
+                .map_err(map_err)
+        })
+    }
+
+    /// Fetches SponsorBlock skip segments for `video_id`. Blocking; invoke on `Dispatchers.IO`.
+    pub fn skip_segments(&self, video_id: String) -> Result<Vec<SkipSegment>, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.skip_segments(&video_id))
                 .map_err(map_err)
         })
     }

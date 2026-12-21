@@ -276,96 +276,123 @@ fun ShelfCardItem(
 @Composable
 fun MiniPlayerBar(
   state: PlayerUiState,
+  onClick: () -> Unit,
   onTogglePlay: () -> Unit,
   onNext: () -> Unit,
 ) {
+  val progress = if (state.durationMs > 0L) {
+    (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+  } else {
+    0f
+  }
+  val hasTrack = !state.currentVideoId.isNullOrBlank()
+
   Surface(
     color = MaterialTheme.colorScheme.surfaceVariant,
     tonalElevation = 4.dp,
     modifier = Modifier
       .fillMaxWidth()
       .padding(horizontal = 12.dp, vertical = 6.dp)
-      .clip(RoundedCornerShape(16.dp)),
+      .clip(RoundedCornerShape(16.dp))
+      .clickable(enabled = hasTrack, onClick = onClick)
+      .testTag("mini_player_bar"),
   ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      ArtworkBox(
-        url = state.artworkUrl,
-        contentDescription = state.title,
-        modifier = Modifier.size(44.dp),
-        cornerRadiusDp = 10,
-      )
-      Spacer(Modifier.width(12.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = state.title,
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.SemiBold,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        ArtworkBox(
+          url = state.artworkUrl,
+          contentDescription = state.title,
+          modifier = Modifier.size(44.dp),
+          cornerRadiusDp = 10,
         )
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = state.subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = state.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
           )
-          state.qualityBadge?.let { badge ->
-            Surface(
-              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-              shape = RoundedCornerShape(6.dp),
-            ) {
-              Text(
-                text = badge,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-              )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Text(
+              text = state.subtitle,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            state.qualityBadge?.let { badge ->
+              Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(6.dp),
+              ) {
+                Text(
+                  text = badge,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.primary,
+                  maxLines = 1,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+              }
             }
           }
         }
+        if (state.isResolving || state.isBuffering) {
+          Box(
+            modifier = Modifier.size(48.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            CircularProgressIndicator(
+              strokeWidth = 2.5.dp,
+              modifier = Modifier.size(22.dp),
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+        } else {
+          IconButton(
+            onClick = onTogglePlay,
+            modifier = Modifier.testTag("mini_player_toggle"),
+          ) {
+            Icon(
+              imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+              contentDescription = if (state.isPlaying) "Jeda" else "Putar",
+            )
+          }
+        }
+        if (state.hasNext) {
+          IconButton(
+            onClick = onNext,
+            modifier = Modifier.testTag("mini_player_next"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.SkipNext,
+              contentDescription = "Berikutnya",
+            )
+          }
+        }
       }
-      if (state.isResolving || state.isBuffering) {
+      if (hasTrack && state.durationMs > 0L) {
         Box(
-          modifier = Modifier.size(48.dp),
-          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         ) {
-          CircularProgressIndicator(
-            strokeWidth = 2.5.dp,
-            modifier = Modifier.size(22.dp),
-            color = MaterialTheme.colorScheme.primary,
-          )
-        }
-      } else {
-        IconButton(
-          onClick = onTogglePlay,
-          modifier = Modifier.testTag("mini_player_toggle"),
-        ) {
-          Icon(
-            imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (state.isPlaying) "Jeda" else "Putar",
-          )
-        }
-      }
-      if (state.hasNext) {
-        IconButton(
-          onClick = onNext,
-          modifier = Modifier.testTag("mini_player_next"),
-        ) {
-          Icon(
-            imageVector = Icons.Filled.SkipNext,
-            contentDescription = "Berikutnya",
+          Box(
+            modifier = Modifier
+              .fillMaxWidth(progress)
+              .height(2.5.dp)
+              .background(MaterialTheme.colorScheme.primary),
           )
         }
       }

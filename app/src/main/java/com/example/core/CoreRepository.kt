@@ -24,6 +24,7 @@ import uniffi.ytm_core.StreamOrigin
 import uniffi.ytm_core.Track
 import java.io.File
 import java.util.TimeZone
+import java.util.zip.ZipFile
 
 sealed interface CoreState {
   data object Initializing : CoreState
@@ -71,6 +72,17 @@ class CoreRepository(context: Context) : EventListener {
       proxyUrl = secretStore.getSecret(KEY_PROXY),
     )
 
+    if (!hasBundledCoreLibrary()) {
+      val detail = formatMissingLibrary()
+      Log.w(TAG, detail)
+      lastInitError = detail
+      _state.value = CoreState.NativeMissing(
+        message = detail,
+        storedSessionPresent = _hasSavedSession.value,
+      )
+      return
+    }
+
     try {
       val core = CoreHandle(config, secretStore, this)
       handle = core
@@ -80,7 +92,7 @@ class CoreRepository(context: Context) : EventListener {
       _state.value = CoreState.Ready(status)
     } catch (e: UnsatisfiedLinkError) {
       val detail = formatNativeError(e)
-      Log.e(TAG, detail, e)
+      Log.w(TAG, detail)
       lastInitError = detail
       _state.value = CoreState.NativeMissing(
         message = detail,
@@ -92,6 +104,35 @@ class CoreRepository(context: Context) : EventListener {
       lastInitError = detail
       _state.value = CoreState.Error(detail)
     }
+  }
+
+  private fun hasBundledCoreLibrary(): Boolean {
+    val nativeDir = appContext.applicationInfo.nativeLibraryDir
+    if (!nativeDir.isNullOrBlank() && File(nativeDir, LIB_FILE_NAME).exists()) {
+      return true
+    }
+    val apkPaths = buildList {
+      appContext.applicationInfo.sourceDir?.let(::add)
+      appContext.applicationInfo.splitSourceDirs?.forEach(::add)
+    }
+    return apkPaths.any { path ->
+      runCatching {
+        ZipFile(path).use { zip ->
+          Build.SUPPORTED_ABIS.any { abi ->
+            zip.getEntry("lib/$abi/$LIB_FILE_NAME") != null
+          }
+        }
+      }.getOrDefault(false)
+    }
+  }
+
+  private fun formatMissingLibrary(): String {
+    val nativeDir = appContext.applicationInfo.nativeLibraryDir
+    val bundled = runCatching {
+      File(nativeDir).list()?.sorted()?.joinToString(", ")
+    }.getOrNull().orEmpty().ifBlank { "(kosong / tidak terbaca)" }
+    val abis = Build.SUPPORTED_ABIS.joinToString(", ")
+    return "$LIB_FILE_NAME belum dibundel di build ini (kompilasi Rust lewat GitHub Actions).\nABI HP: $abis\nnativeLibraryDir: $bundled"
   }
 
   private fun formatNativeError(e: UnsatisfiedLinkError): String {
@@ -256,6 +297,7 @@ class CoreRepository(context: Context) : EventListener {
 
   companion object {
     private const val TAG = "AeriCore"
+    private const val LIB_FILE_NAME = "libytm_core.so"
     const val KEY_GOOGLE_SESSION = "google session"
     const val KEY_PROXY = "proxy"
   }

@@ -154,7 +154,6 @@ impl Backend {
                 Err(e) => {
                     log::warn!("visionOS progressive failed for {video_id}: {e:#}");
                     if !tried_hls && !self.refusals.has(video_id, StreamOrigin::VisionOsHls) {
-                        tried_hls = true;
                         if let Ok(h) = self.visionos_hls(video_id).await {
                             return Ok(hls_to_ffi(video_id, h));
                         }

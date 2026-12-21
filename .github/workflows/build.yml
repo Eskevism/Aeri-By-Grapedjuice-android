@@ -85,28 +85,41 @@ jobs:
             -o "app/src/main/jniLibs" \
             build --package ytm-core --release --lib
           SO_PATH="app/src/main/jniLibs/${ANDROID_ABI}/libytm_core.so"
+          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           test -s "${SO_PATH}"
           ls -lh "${SO_PATH}"
           file "${SO_PATH}"
-          "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "${SO_PATH}" | grep NEEDED || true
+          "${READELF}" -d "${SO_PATH}" | grep NEEDED || true
+          echo "UniFFI metadata symbols (count):"
+          "${READELF}" -sW "${SO_PATH}" | grep -c "UNIFFI_META" || true
+          "${READELF}" -sW "${SO_PATH}" | grep -E "UNIFFI_META|uniffi_ytm_core" | head -n 20 || true
 
       - name: Generate Kotlin UniFFI bindings (replace stub)
         run: |
           STUB_FILE="app/src/main/java/uniffi/ytm_core/ytm_core.kt"
+          SO_PATH="target/${RUST_TARGET}/release/libytm_core.so"
+          test -s "${SO_PATH}"
           rm -f "${STUB_FILE}"
           cargo run --package ytm-core --features cli --bin uniffi-bindgen -- \
             generate \
-            --library "app/src/main/jniLibs/${ANDROID_ABI}/libytm_core.so" \
+            --library "${SO_PATH}" \
+            --crate ytm_core \
+            --config ytm-core/uniffi.toml \
             --language kotlin \
             --no-format \
             --out-dir "app/src/main/java"
           echo "Generated UniFFI files:"
-          find app/src/main/java/uniffi -type f -ls
+          find app/src/main/java -path "*uniffi*" -type f -ls || true
+          find app/src/main/java -name "*ytm_core*" -type f -ls || true
           test -s "${STUB_FILE}"
           if grep -q "UniFFI stub active" "${STUB_FILE}"; then
             echo "::error::UniFFI stub masih aktif setelah uniffi-bindgen!"
             exit 1
           fi
+          "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" \
+            --strip-unneeded \
+            "app/src/main/jniLibs/${ANDROID_ABI}/libytm_core.so"
+          ls -lh "app/src/main/jniLibs/${ANDROID_ABI}/libytm_core.so"
 
       - name: Set up Gradle (9.3.1)
         uses: gradle/actions/setup-gradle@v4

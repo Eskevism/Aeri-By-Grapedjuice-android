@@ -25,8 +25,8 @@ default = []
 # Enable only on host when running `uniffi-bindgen` so clap/goblin are never
 # linked into libytm_core.so inside the APK.
 cli = ["uniffi/cli"]
-# Phase 2 optional features (uncomment dependencies below when enabling):
-# local-files = ["dep:lofty"]
+# Phase 2 optional features (add dep:lofty / dep:roxmltree when enabling):
+local-files = []
 # custom-sources = ["dep:roxmltree"]
 
 [dependencies]

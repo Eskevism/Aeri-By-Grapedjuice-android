@@ -19,6 +19,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.core.CoreRepository
 import com.example.core.CoreState
+import com.example.playback.AudioFxStore
 import com.example.playback.PlaybackBridge
 import com.example.playback.PlaybackService
 import com.example.playback.YtmOkHttpFactory
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import uniffi.ytm_core.ArtistPage
 import uniffi.ytm_core.AudioCodec
 import uniffi.ytm_core.Card
 import uniffi.ytm_core.CollectionDetail
@@ -87,6 +89,14 @@ sealed interface CollectionDetailState {
     CollectionDetailState
 }
 
+sealed interface ArtistDetailState {
+  data object Closed : ArtistDetailState
+  data class Loading(val name: String) : ArtistDetailState
+  data class Success(val page: ArtistPage) : ArtistDetailState
+  data class Error(val browseId: String?, val name: String, val message: String) :
+    ArtistDetailState
+}
+
 sealed interface SearchUiState {
   data object Idle : SearchUiState
   data class Loading(val query: String) : SearchUiState
@@ -110,6 +120,7 @@ data class PlayerUiState(
   val currentVideoId: String? = null,
   val title: String = "Belum ada lagu diputar",
   val subtitle: String = "Pilih lagu dari Beranda, Jelajah, atau Cari",
+  val artistId: String? = null,
   val artworkUrl: String? = null,
   val qualityBadge: String? = null,
   val positionMs: Long = 0L,
@@ -144,6 +155,9 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private val _collectionState = MutableStateFlow<CollectionDetailState>(CollectionDetailState.Closed)
   val collectionState: StateFlow<CollectionDetailState> = _collectionState.asStateFlow()
 
+  private val _artistState = MutableStateFlow<ArtistDetailState>(ArtistDetailState.Closed)
+  val artistState: StateFlow<ArtistDetailState> = _artistState.asStateFlow()
+
   private val _searchState = MutableStateFlow<SearchUiState>(SearchUiState.Idle)
   val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
 
@@ -170,6 +184,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private var moodJob: Job? = null
   private var libraryJob: Job? = null
   private var collectionJob: Job? = null
+  private var artistJob: Job? = null
   private var searchJob: Job? = null
   private var resolveJob: Job? = null
   private var lyricsJob: Job? = null
@@ -257,6 +272,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   init {
+    AudioFxStore.init(application)
     PlaybackBridge.attach(bridgeListener)
     repository.initialize()
     connectMediaController()
@@ -409,6 +425,53 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     _collectionState.value = CollectionDetailState.Closed
   }
 
+  fun openArtist(browseId: String?, rawName: String) {
+    val cleanName = extractPrimaryArtistName(rawName).ifBlank { rawName.trim().ifBlank { "Artis" } }
+    artistJob?.cancel()
+    _artistState.value = ArtistDetailState.Loading(cleanName)
+    artistJob = viewModelScope.launch {
+      val resolvedId = if (!browseId.isNullOrBlank()) {
+        browseId
+      } else {
+        repository.findArtist(cleanName).getOrNull()
+      }
+      if (resolvedId.isNullOrBlank()) {
+        _artistState.value = ArtistDetailState.Error(
+          browseId = null,
+          name = cleanName,
+          message = "Profil artis \"$cleanName\" tidak ditemukan di YouTube Music.",
+        )
+        return@launch
+      }
+      repository.openArtist(resolvedId)
+        .onSuccess { page ->
+          _artistState.value = ArtistDetailState.Success(page)
+        }
+        .onFailure { err ->
+          _artistState.value = ArtistDetailState.Error(
+            browseId = resolvedId,
+            name = cleanName,
+            message = err.message ?: "Gagal membuka halaman artis.",
+          )
+        }
+    }
+  }
+
+  fun closeArtist() {
+    artistJob?.cancel()
+    _artistState.value = ArtistDetailState.Closed
+  }
+
+  private fun extractPrimaryArtistName(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val first = trimmed
+      .split(",", "&", "·", " feat. ", " ft. ", ignoreCase = true)
+      .firstOrNull()
+      ?.trim()
+    return first.orEmpty().ifBlank { trimmed }
+  }
+
   fun search(rawQuery: String) {
     val query = rawQuery.trim()
     if (query.isEmpty()) {
@@ -440,7 +503,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       if (parsed is ParsedLink.Page) {
         when (val target = parsed.target) {
           is LinkTarget.Album -> openCollection(target.browseId, "Album")
-          is LinkTarget.Artist -> openCollection(target.browseId, "Artis")
+          is LinkTarget.Artist -> openArtist(target.browseId, "Artis")
           is LinkTarget.Playlist -> openCollection(target.playlistId, "Playlist")
         }
         _searchState.value = SearchUiState.Idle
@@ -477,7 +540,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     }
     when (val target = card.target) {
       is LinkTarget.Album -> openCollection(target.browseId, card.title)
-      is LinkTarget.Artist -> openCollection(target.browseId, card.title)
+      is LinkTarget.Artist -> openArtist(target.browseId, card.title)
       is LinkTarget.Playlist -> openCollection(target.playlistId, card.title)
       null -> repository.postNotice("Item ini belum memiliki tautan koleksi yang didukung.")
     }
@@ -625,6 +688,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       currentVideoId = track.videoId,
       title = track.title,
       subtitle = track.artist.ifBlank { "YouTube Music" },
+      artistId = track.artistId,
       artworkUrl = track.thumbnailUrl,
       qualityBadge = null,
       positionMs = resumePositionMs,
@@ -759,6 +823,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       subtitle = track?.artist?.takeIf { it.isNotBlank() }
         ?: meta?.artist?.toString()?.takeIf { it.isNotBlank() }
         ?: "Pilih lagu dari Beranda, Jelajah, atau Cari",
+      artistId = track?.artistId,
       artworkUrl = track?.thumbnailUrl ?: meta?.artworkUri?.toString(),
       qualityBadge = stream?.let { formatQualityBadge(it) },
       positionMs = pos,

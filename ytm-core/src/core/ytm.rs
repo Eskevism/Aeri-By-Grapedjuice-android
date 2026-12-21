@@ -134,6 +134,19 @@ pub struct CollectionDetail {
     pub tracks: Vec<Track>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct ArtistPage {
+    pub id: String,
+    pub name: String,
+    pub subscribers: Option<String>,
+    pub description: Option<String>,
+    pub thumbs: Vec<Thumb>,
+    pub top_songs: Vec<Track>,
+    pub albums: Vec<Card>,
+    pub singles: Vec<Card>,
+    pub similar_artists: Vec<Card>,
+}
+
 /// Fetches YouTube Music Explore (`FEmusic_explore`): moods/genres, charts, and new releases.
 pub async fn explore(api: &Api, auth: bool) -> anyhow::Result<ExplorePage> {
     let v = api
@@ -528,6 +541,163 @@ fn collection_continuation(v: &Value) -> Option<String> {
                     ["continuationItems"],
             ))
         })
+}
+
+/// Fetches a full YouTube Music Artist catalog: banner, subscribers, top songs,
+/// albums, singles/EPs, and similar artists (audio-only).
+pub async fn artist_page(api: &Api, raw_id: &str, auth: bool) -> anyhow::Result<ArtistPage> {
+    let clean = raw_id.trim();
+    let browse_id = clean.strip_prefix("MPLA").unwrap_or(clean).to_owned();
+    let v = api
+        .call("browse", json!({ "browseId": browse_id }), auth)
+        .await?;
+    Ok(parse_artist_page(&browse_id, &v))
+}
+
+fn parse_artist_page(id: &str, v: &Value) -> ArtistPage {
+    let header_immersive = &v["header"]["musicImmersiveHeaderRenderer"];
+    let header_visual = &v["header"]["musicVisualHeaderRenderer"];
+    let header_detail = &v["header"]["musicDetailHeaderRenderer"];
+    let header = if header_immersive.is_object() {
+        header_immersive
+    } else if header_visual.is_object() {
+        header_visual
+    } else {
+        header_detail
+    };
+
+    let name = text(&header["title"]).unwrap_or_else(|| "Artis".to_owned());
+    let sub_btn = &header["subscriptionButton"]["subscribeButtonRenderer"];
+    let subscribers = text(&header["monthlyListenerCount"])
+        .or_else(|| text(&sub_btn["subscriberCountText"]))
+        .or_else(|| text(&sub_btn["longSubscriberCountText"]))
+        .or_else(|| text(&sub_btn["shortSubscriberCountText"]))
+        .or_else(|| text(&sub_btn["subscriberCountWithSubscribeText"]));
+    let description = text(&header["description"]);
+
+    let mut header_thumbs = thumbs(&header["thumbnail"]["musicThumbnailRenderer"]);
+    if header_thumbs.is_empty() {
+        header_thumbs = thumbs(&header["foregroundThumbnail"]["musicThumbnailRenderer"]);
+    }
+    if header_thumbs.is_empty() {
+        header_thumbs = thumbs(&header_visual["thumbnail"]["musicThumbnailRenderer"]);
+    }
+
+    let sections = arr(
+        &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
+            ["content"]["sectionListRenderer"]["contents"],
+    );
+
+    let mut top_songs = Vec::new();
+    let mut albums = Vec::new();
+    let mut singles = Vec::new();
+    let mut similar_artists = Vec::new();
+
+    for section in sections {
+        let music_shelf = &section["musicShelfRenderer"];
+        if music_shelf.is_object() {
+            for item in arr(&music_shelf["contents"]) {
+                if let Some(t) = list_item(&item["musicResponsiveListItemRenderer"]) {
+                    top_songs.push(t);
+                }
+            }
+            continue;
+        }
+
+        let carousel = &section["musicCarouselShelfRenderer"];
+        if !carousel.is_object() {
+            continue;
+        }
+        let shelf_title = text(&carousel["header"]["musicCarouselShelfBasicHeaderRenderer"]["title"])
+            .unwrap_or_default()
+            .to_lowercase();
+
+        // Skip video-only carousels so Aeri stays strictly audio-only.
+        if shelf_title.contains("video") {
+            continue;
+        }
+
+        let items = arr(&carousel["contents"]);
+        if items
+            .iter()
+            .any(|i| !i["musicResponsiveListItemRenderer"].is_null())
+        {
+            if top_songs.is_empty() {
+                for item in items {
+                    if let Some(t) = list_item(&item["musicResponsiveListItemRenderer"]) {
+                        top_songs.push(t);
+                    }
+                }
+            }
+            continue;
+        }
+
+        let is_singles = shelf_title.contains("single") || shelf_title.contains("ep");
+        for item in items {
+            let Some(card) = two_row(&item["musicTwoRowItemRenderer"]) else {
+                continue;
+            };
+            match card.target {
+                Target::Artist(_) => similar_artists.push(card),
+                Target::Album(_) => {
+                    if is_singles {
+                        singles.push(card);
+                    } else {
+                        albums.push(card);
+                    }
+                }
+                Target::Playlist(_) => {
+                    // Only keep playlists if they aren't videos.
+                    if !shelf_title.contains("video") && !shelf_title.contains("featured") {
+                        albums.push(card);
+                    }
+                }
+                Target::Song(_) => {}
+            }
+        }
+    }
+
+    ArtistPage {
+        id: id.to_owned(),
+        name,
+        subscribers,
+        description,
+        thumbs: header_thumbs,
+        top_songs,
+        albums,
+        singles,
+        similar_artists,
+    }
+}
+
+/// Searches YouTube Music for an artist by name and returns its `UC...` browse ID.
+pub async fn find_artist(api: &Api, name: &str, auth: bool) -> anyhow::Result<Option<String>> {
+    let q = name.trim();
+    if q.is_empty() {
+        return Ok(None);
+    }
+    // InnerTube search filter for Artists.
+    let v = api
+        .call(
+            "search",
+            json!({
+                "query": q,
+                "params": "EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
+            }),
+            auth,
+        )
+        .await?;
+    let (rows, _) = search_page_rows(&v);
+    for item in rows {
+        let r = &item["musicResponsiveListItemRenderer"];
+        if let Some(id) = r["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str() {
+            let clean = id.strip_prefix("MPLA").unwrap_or(id);
+            if clean.starts_with("UC") {
+                return Ok(Some(clean.to_owned()));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Fetches YouTube Music's own plain-text Lyrics tab for a track, if available.

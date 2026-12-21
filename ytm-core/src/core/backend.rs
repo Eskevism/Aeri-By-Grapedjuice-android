@@ -19,7 +19,7 @@ use crate::core::stream_net;
 use crate::core::ytm;
 use crate::core::ytmapi::Api;
 use crate::ffi::types::{
-    AudioCodec, AudioQualityPref, Card, CollectionDetail, CollectionKind, ExplorePage,
+    ArtistPage, AudioCodec, AudioQualityPref, Card, CollectionDetail, CollectionKind, ExplorePage,
     LibraryPage, LinkTarget, LyricLine, LyricsResult, LyricsSync, MoodItem, ResolvedAudio, Shelf,
     ShelfKind, SkipSegment, StreamOrigin, Track,
 };
@@ -153,6 +153,27 @@ impl Backend {
             thumbnail_url: best_thumb_url(&detail.thumbs, 544),
             tracks: detail.tracks.into_iter().map(track_to_ffi).collect(),
         })
+    }
+
+    pub async fn open_artist(&self, browse_id: &str) -> anyhow::Result<ArtistPage> {
+        let auth = self.api.account().is_some();
+        let page = ytm::artist_page(&self.api, browse_id, auth).await?;
+        Ok(ArtistPage {
+            id: page.id,
+            name: page.name,
+            subscribers: page.subscribers,
+            description: page.description,
+            thumbnail_url: best_thumb_url(&page.thumbs, 720),
+            top_songs: page.top_songs.into_iter().map(track_to_ffi).collect(),
+            albums: page.albums.into_iter().map(card_to_ffi).collect(),
+            singles: page.singles.into_iter().map(card_to_ffi).collect(),
+            similar_artists: page.similar_artists.into_iter().map(card_to_ffi).collect(),
+        })
+    }
+
+    pub async fn find_artist(&self, name: &str) -> anyhow::Result<Option<String>> {
+        let auth = self.api.account().is_some();
+        ytm::find_artist(&self.api, name, auth).await
     }
 
     pub async fn fetch_lyrics(

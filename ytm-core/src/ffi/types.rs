@@ -196,6 +196,19 @@ pub struct CollectionDetail {
     pub tracks: Vec<Track>,
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ArtistPage {
+    pub id: String,
+    pub name: String,
+    pub subscribers: Option<String>,
+    pub description: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub top_songs: Vec<Track>,
+    pub albums: Vec<Card>,
+    pub singles: Vec<Card>,
+    pub similar_artists: Vec<Card>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum LyricsSync {
     None,

@@ -52,6 +52,7 @@ fun SearchScreen(
   onQueryChange: (String) -> Unit,
   onSubmitSearch: (String) -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
+  onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
   val keyboardController = LocalSoftwareKeyboardController.current
   val triggerSearch: (String) -> Unit = { q ->
@@ -207,6 +208,7 @@ fun SearchScreen(
                 track = track,
                 isCurrent = track.videoId == currentVideoId,
                 onClick = { onTrackClick(track, searchState.tracks) },
+                onArtistClick = onArtistClick,
               )
             }
           }

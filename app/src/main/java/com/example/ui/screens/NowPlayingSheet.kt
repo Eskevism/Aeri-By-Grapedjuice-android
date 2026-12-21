@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
@@ -52,6 +53,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +100,8 @@ fun NowPlayingSheet(
   onCycleRepeat: () -> Unit,
   onRetryLyrics: () -> Unit,
   onOpenQueue: () -> Unit,
+  onArtistClick: (artistId: String?, artistName: String) -> Unit,
+  onOpenAudioFx: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var showLyrics by remember { mutableStateOf(false) }
@@ -182,14 +186,25 @@ fun NowPlayingSheet(
             }
           }
 
-          IconButton(
-            onClick = onOpenQueue,
-            modifier = Modifier.testTag("now_playing_queue_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-              contentDescription = "Buka antrean",
-            )
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+              onClick = onOpenAudioFx,
+              modifier = Modifier.testTag("now_playing_eq_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Equalizer,
+                contentDescription = "Equalizer & Stereo",
+              )
+            }
+            IconButton(
+              onClick = onOpenQueue,
+              modifier = Modifier.testTag("now_playing_queue_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                contentDescription = "Buka antrean",
+              )
+            }
           }
         }
 
@@ -245,13 +260,26 @@ fun NowPlayingSheet(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
-          Spacer(Modifier.height(4.dp))
+          Spacer(Modifier.height(2.dp))
+          val canOpenArtist = !state.currentVideoId.isNullOrBlank() && state.subtitle.isNotBlank()
           Text(
             text = state.subtitle,
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (canOpenArtist) {
+              MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .clip(RoundedCornerShape(8.dp))
+              .clickable(enabled = canOpenArtist) {
+                onArtistClick(state.artistId, state.subtitle)
+              }
+              .padding(vertical = 8.dp, horizontal = 2.dp)
+              .testTag("now_playing_artist_button"),
           )
         }
 

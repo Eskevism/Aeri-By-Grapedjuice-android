@@ -55,6 +55,7 @@ fun HomeScreen(
   onRetryHome: () -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
   onCardClick: (Card) -> Unit,
+  onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -248,6 +249,7 @@ fun HomeScreen(
                       track = track,
                       isCurrent = track.videoId == currentVideoId,
                       onClick = { onTrackClick(track, shelf.tracks) },
+                      onArtistClick = onArtistClick,
                     )
                   }
                 }

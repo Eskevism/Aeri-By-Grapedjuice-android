@@ -60,6 +60,7 @@ fun ExploreScreen(
   onCloseMood: () -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
   onCardClick: (Card) -> Unit,
+  onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
   if (moodState !is MoodDetailState.Closed) {
     BackHandler { onCloseMood() }
@@ -70,6 +71,7 @@ fun ExploreScreen(
       onRetry = { mood -> onMoodClick(mood) },
       onTrackClick = onTrackClick,
       onCardClick = onCardClick,
+      onArtistClick = onArtistClick,
     )
     return
   }
@@ -219,6 +221,7 @@ fun ExploreScreen(
             currentVideoId = currentVideoId,
             onTrackClick = onTrackClick,
             onCardClick = onCardClick,
+            onArtistClick = onArtistClick,
           )
         }
 
@@ -284,6 +287,7 @@ private fun ExploreShelfSection(
   currentVideoId: String?,
   onTrackClick: (Track, List<Track>) -> Unit,
   onCardClick: (Card) -> Unit,
+  onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text(
@@ -302,6 +306,7 @@ private fun ExploreShelfSection(
             track = track,
             isCurrent = track.videoId == currentVideoId,
             onClick = { onTrackClick(track, shelf.tracks) },
+            onArtistClick = onArtistClick,
           )
         }
       }
@@ -333,6 +338,7 @@ private fun MoodDetailContent(
   onRetry: (MoodItem) -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
   onCardClick: (Card) -> Unit,
+  onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
   val title = when (state) {
     is MoodDetailState.Loading -> state.mood.title
@@ -438,6 +444,7 @@ private fun MoodDetailContent(
               currentVideoId = currentVideoId,
               onTrackClick = onTrackClick,
               onCardClick = onCardClick,
+              onArtistClick = onArtistClick,
             )
           }
         }

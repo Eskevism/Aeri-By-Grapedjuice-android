@@ -362,6 +362,25 @@ impl CoreHandle {
         })
     }
 
+    /// Fetches a full artist catalog (top songs, albums, singles, similar artists).
+    /// Blocking; invoke on `Dispatchers.IO`.
+    pub fn open_artist(&self, browse_id: String) -> Result<ArtistPage, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.open_artist(&browse_id))
+                .map_err(map_err)
+        })
+    }
+
+    /// Finds an artist's `UC...` browse ID by name. Blocking; invoke on `Dispatchers.IO`.
+    pub fn find_artist(&self, name: String) -> Result<Option<String>, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.find_artist(&name))
+                .map_err(map_err)
+        })
+    }
+
     /// Fetches synced or plain lyrics directly inside `ytm-core`.
     /// Blocking; invoke on `Dispatchers.IO`.
     pub fn fetch_lyrics(

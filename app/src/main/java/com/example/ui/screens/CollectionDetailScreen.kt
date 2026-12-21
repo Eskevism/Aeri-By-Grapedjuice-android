@@ -52,6 +52,7 @@ fun CollectionDetailScreen(
   onPlayAll: (List<Track>) -> Unit,
   onShufflePlay: (List<Track>) -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
+  onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
   BackHandler { onBack() }
 
@@ -282,6 +283,7 @@ fun CollectionDetailScreen(
                 track = track,
                 isCurrent = track.videoId == currentVideoId,
                 onClick = { onTrackClick(track, detail.tracks) },
+                onArtistClick = onArtistClick,
                 modifier = Modifier.weight(1f),
               )
             }

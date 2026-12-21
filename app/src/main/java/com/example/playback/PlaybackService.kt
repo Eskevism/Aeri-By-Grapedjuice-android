@@ -8,7 +8,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -26,7 +29,8 @@ import kotlin.math.abs
 /**
  * Background audio-only playback service powered by Android Media3 `ExoPlayer`
  * and `MediaSessionService`. Provides lock-screen/notification controls via
- * `ForwardingPlayer`, loudness normalization, and non-blocking SponsorBlock auto-skip.
+ * `ForwardingPlayer`, 10-band EQ + Stereo DSP, loudness normalization, and
+ * non-blocking SponsorBlock auto-skip.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -43,6 +47,7 @@ class PlaybackService : MediaSessionService() {
 
   override fun onCreate() {
     super.onCreate()
+    AudioFxStore.init(this)
     val okHttpClient = YtmOkHttpFactory.build()
     val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
     val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
@@ -52,7 +57,21 @@ class PlaybackService : MediaSessionService() {
       .setUsage(C.USAGE_MEDIA)
       .build()
 
-    val player = ExoPlayer.Builder(this)
+    val renderersFactory = object : DefaultRenderersFactory(this) {
+      override fun buildAudioSink(
+        context: android.content.Context,
+        enableFloatOutput: Boolean,
+        enableAudioTrackPlaybackParams: Boolean,
+      ): AudioSink {
+        return DefaultAudioSink.Builder(context)
+          .setAudioProcessors(arrayOf(AeriAudioProcessor()))
+          .setEnableFloatOutput(enableFloatOutput)
+          .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+          .build()
+      }
+    }
+
+    val player = ExoPlayer.Builder(this, renderersFactory)
       .setMediaSourceFactory(mediaSourceFactory)
       .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
       .setHandleAudioBecomingNoisy(true)

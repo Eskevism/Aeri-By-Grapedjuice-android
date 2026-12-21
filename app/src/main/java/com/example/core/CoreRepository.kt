@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import uniffi.ytm_core.ArtistPage
 import uniffi.ytm_core.AudioQualityPref
 import uniffi.ytm_core.CollectionDetail
 import uniffi.ytm_core.CoreConfig
@@ -190,6 +191,18 @@ class CoreRepository(context: Context) : EventListener {
     withContext(Dispatchers.IO) {
       val core = handle ?: return@withContext Result.failure(unavailableCoreError())
       runCatching { core.openCollection(browseId) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun openArtist(browseId: String): Result<ArtistPage> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.openArtist(browseId) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun findArtist(name: String): Result<String?> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.findArtist(name) }.recoverCatching { throw friendlyError(it) }
     }
 
   suspend fun fetchLyrics(

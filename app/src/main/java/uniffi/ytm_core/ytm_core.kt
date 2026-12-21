@@ -154,6 +154,18 @@ data class CollectionDetail(
   var tracks: List<Track>,
 )
 
+data class ArtistPage(
+  var id: String,
+  var name: String,
+  var subscribers: String?,
+  var description: String?,
+  var thumbnailUrl: String?,
+  var topSongs: List<Track>,
+  var albums: List<Card>,
+  var singles: List<Card>,
+  var similarArtists: List<Card>,
+)
+
 enum class LyricsSync {
   NONE,
   LINE,
@@ -239,6 +251,8 @@ class CoreHandle(
   fun browseMood(browseId: String, params: String?): List<Shelf> = error("UniFFI stub")
   fun libraryPage(): LibraryPage = error("UniFFI stub")
   fun openCollection(browseId: String): CollectionDetail = error("UniFFI stub")
+  fun openArtist(browseId: String): ArtistPage = error("UniFFI stub")
+  fun findArtist(name: String): String? = error("UniFFI stub")
   fun fetchLyrics(
     videoId: String,
     title: String,

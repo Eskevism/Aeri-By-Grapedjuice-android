@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/aeri_launcher_icon_1797838574889"
+        android:drawable="@drawable/ic_aeri_logo"
         android:gravity="center" />
 </layer-list>

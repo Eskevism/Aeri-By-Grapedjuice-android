@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
@@ -90,6 +91,7 @@ fun TrackRow(
   isCurrent: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  onArtistClick: ((artistId: String?, artistName: String) -> Unit)? = null,
 ) {
   val durationText = formatDuration(track.durationSecs)
   val metaParts = buildList {
@@ -187,7 +189,23 @@ fun TrackRow(
         )
       }
 
-      if (isCurrent) {
+      if (onArtistClick != null && track.artist.isNotBlank()) {
+        IconButton(
+          onClick = { onArtistClick(track.artistId, track.artist) },
+          modifier = Modifier.testTag("track_artist_button_${track.videoId}"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Person,
+            contentDescription = "Buka artis ${track.artist}",
+            tint = if (isCurrent) {
+              MaterialTheme.colorScheme.primary
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+            },
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      } else if (isCurrent) {
         Spacer(Modifier.width(8.dp))
         Icon(
           imageVector = Icons.Filled.PlayArrow,

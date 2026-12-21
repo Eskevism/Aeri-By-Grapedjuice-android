@@ -48,8 +48,16 @@ jobs:
       - name: Install Android NDK (r27c)
         run: |
           sdkmanager "ndk;27.2.12479018"
-          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          NDK_PATH="${ANDROID_HOME}/ndk/27.2.12479018"
+          SYSROOT="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          echo "ANDROID_NDK_HOME=${NDK_PATH}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=${NDK_PATH}" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android${ANDROID_API} --sysroot=${SYSROOT} -I${SYSROOT}/usr/include/aarch64-linux-android" >> "$GITHUB_ENV"
+
+      - name: Install libclang for rquickjs bindgen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev
 
       - name: Set up Rust toolchain (aarch64-linux-android)
         uses: dtolnay/rust-toolchain@master

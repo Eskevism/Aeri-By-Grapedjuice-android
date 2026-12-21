@@ -5,15 +5,21 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::runtime::Runtime;
 
+use crate::core::backend::Backend;
+use crate::core::ytmapi::Api;
 use crate::core::{i18n, jsc, link, locale};
 use crate::ffi::callbacks::{EventListener, SecretStore};
 use crate::ffi::types::*;
-use crate::platform::{clock::ClockInfo, proxy::HttpConfig, vault::Vault};
+use crate::platform::{
+    clock::ClockInfo,
+    proxy::{BotCheck, HttpConfig},
+    vault::Vault,
+};
 
 fn catch<T>(f: impl FnOnce() -> Result<T, CoreError>) -> Result<T, CoreError> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|payload| {
@@ -27,21 +33,27 @@ fn catch<T>(f: impl FnOnce() -> Result<T, CoreError>) -> Result<T, CoreError> {
     })
 }
 
+fn map_err(e: anyhow::Error) -> CoreError {
+    if e.is::<BotCheck>() {
+        CoreError::BotCheck
+    } else {
+        CoreError::Network {
+            message: format!("{e:#}"),
+        }
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct CoreHandle {
     rt: Runtime,
     vault: Vault,
     listener: Arc<dyn EventListener>,
-    solver: Arc<jsc::Solver>,
+    backend: Arc<Backend>,
     http_config: RwLock<HttpConfig>,
-    http_client: RwLock<reqwest::Client>,
     locale_state: RwLock<locale::Locale>,
     clock: RwLock<ClockInfo>,
     cookie: Mutex<Option<String>>,
-    /// Incremented on every sign-in, sign-out, or channel switch so stale responses drop cleanly.
     epoch: AtomicU64,
-    /// Sticky session flag flipped when YouTube cuts progressive VISIONOS URLs at ~1 MiB (403).
-    visionos_hls_sticky: AtomicBool,
 }
 
 #[uniffi::export]
@@ -72,21 +84,29 @@ impl CoreHandle {
             let vault = Vault::new(Arc::from(secrets));
             let listener: Arc<dyn EventListener> = Arc::from(listener);
 
-            let stored_proxy = config
-                .proxy_url
-                .clone()
-                .or_else(|| vault.get_proxy());
-            let http_config = HttpConfig::from_url(stored_proxy.as_deref())
-                .map_err(|e| CoreError::InvalidArgument {
+            let stored_proxy = config.proxy_url.clone().or_else(|| vault.get_proxy());
+            let http_config = HttpConfig::from_url(stored_proxy.as_deref()).map_err(|e| {
+                CoreError::InvalidArgument {
                     message: e.to_string(),
-                })?;
+                }
+            })?;
             let http_client = http_config.build_client().map_err(|e| CoreError::Network {
                 message: format!("failed to build rustls client: {e}"),
             })?;
 
             let stored_cookie = vault.get_google_session();
-            let solver = Arc::new(jsc::Solver::new(&PathBuf::from(&config.data_dir)));
+            let data_dir = PathBuf::from(&config.data_dir);
+            let solver = Arc::new(jsc::Solver::new(&data_dir));
             let clock = ClockInfo::new(config.tz_name, config.utc_offset_minutes);
+
+            let api = Arc::new(Api::new(
+                &data_dir,
+                http_client,
+                clock.clone(),
+                loc,
+                stored_cookie.clone(),
+            ));
+            let backend = Arc::new(Backend::new(api, solver));
 
             log::info!(
                 "ytm-core initialized (version={}, lang={}, hl={}, gl={}, signed_in={})",
@@ -101,14 +121,12 @@ impl CoreHandle {
                 rt,
                 vault,
                 listener,
-                solver,
+                backend,
                 http_config: RwLock::new(http_config),
-                http_client: RwLock::new(http_client),
                 locale_state: RwLock::new(loc),
                 clock: RwLock::new(clock),
                 cookie: Mutex::new(stored_cookie),
                 epoch: AtomicU64::new(1),
-                visionos_hls_sticky: AtomicBool::new(false),
             }))
         })
     }
@@ -134,8 +152,8 @@ impl CoreHandle {
                 content_hl: loc.hl.to_owned(),
                 content_gl: loc.gl.to_owned(),
                 signed_in,
-                solver_ready: self.solver.ready(),
-                visionos_hls_sticky: self.visionos_hls_sticky.load(Ordering::Relaxed),
+                solver_ready: self.backend.solver.ready(),
+                visionos_hls_sticky: self.backend.is_visionos_hls_sticky(),
                 proxy_configured,
                 tz_name: clock.tz_name,
             })
@@ -156,6 +174,7 @@ impl CoreHandle {
                 });
             }
             *self.cookie.lock().unwrap_or_else(|e| e.into_inner()) = Some(trimmed.to_owned());
+            self.backend.api.set_cookie(trimmed.to_owned());
             self.epoch.fetch_add(1, Ordering::AcqRel);
             self.listener.on_event(CoreEvent::SessionChanged {
                 signed_in: true,
@@ -169,7 +188,8 @@ impl CoreHandle {
         catch(|| {
             self.vault.delete_google_session();
             *self.cookie.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            self.visionos_hls_sticky.store(false, Ordering::Relaxed);
+            self.backend.api.sign_out();
+            self.backend.clear_visionos_hls();
             self.epoch.fetch_add(1, Ordering::AcqRel);
             self.listener.on_event(CoreEvent::SessionChanged {
                 signed_in: false,
@@ -181,15 +201,21 @@ impl CoreHandle {
 
     pub fn update_clock(&self, tz_name: String, utc_offset_minutes: i32) -> Result<(), CoreError> {
         catch(|| {
-            *self.clock.write().unwrap_or_else(|e| e.into_inner()) =
-                ClockInfo::new(tz_name, utc_offset_minutes);
+            let clock = ClockInfo::new(tz_name, utc_offset_minutes);
+            self.backend.api.set_clock(clock.clone());
+            *self.clock.write().unwrap_or_else(|e| e.into_inner()) = clock;
             Ok(())
         })
     }
 
-    pub fn set_content_locale(&self, hl: Option<String>, gl: Option<String>) -> Result<(), CoreError> {
+    pub fn set_content_locale(
+        &self,
+        hl: Option<String>,
+        gl: Option<String>,
+    ) -> Result<(), CoreError> {
         catch(|| {
             let loc = locale::Locale::from_codes(hl.as_deref(), gl.as_deref());
+            self.backend.api.set_locale(loc);
             *self.locale_state.write().unwrap_or_else(|e| e.into_inner()) = loc;
             Ok(())
         })
@@ -213,19 +239,32 @@ impl CoreHandle {
                     self.vault.delete_proxy();
                 }
             }
+            self.backend.api.set_http(next_client);
             *self.http_config.write().unwrap_or_else(|e| e.into_inner()) = next_cfg;
-            *self.http_client.write().unwrap_or_else(|e| e.into_inner()) = next_client;
             Ok(())
         })
     }
 
     pub fn mark_visionos_hls(&self) -> Result<(), CoreError> {
         catch(|| {
-            if !self.visionos_hls_sticky.swap(true, Ordering::AcqRel) {
-                log::warn!("visionos progressive hit mid-stream 403; sticking to HLS for session");
+            if self.backend.mark_visionos_hls() {
+                log::warn!(
+                    "visionos progressive hit mid-stream 403; sticking to HLS for session"
+                );
                 self.listener
                     .on_event(CoreEvent::VisionOsHlsSticky { enabled: true });
             }
+            Ok(())
+        })
+    }
+
+    pub fn mark_stream_refused(
+        &self,
+        video_id: String,
+        origin: StreamOrigin,
+    ) -> Result<(), CoreError> {
+        catch(|| {
+            self.backend.mark_stream_refused(&video_id, origin);
             Ok(())
         })
     }
@@ -241,12 +280,8 @@ impl CoreHandle {
     /// Pre-warms the embedded QuickJS solver in the background using YouTube's current `base.js`.
     pub fn warm_solver(&self) -> Result<(), CoreError> {
         catch(|| {
-            let http = self
-                .http_client
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
-            let solver = self.solver.clone();
+            let http = self.backend.api.http();
+            let solver = self.backend.solver.clone();
             let listener = self.listener.clone();
             self.rt.spawn(async move {
                 match solver.warm(&http).await {
@@ -265,27 +300,35 @@ impl CoreHandle {
         })
     }
 
-    /// Skeleton placeholder for Phase 1 `innertube.rs` / `ytmapi.rs` port.
+    /// Fetches YouTube Music Home shelves (`FEmusic_home`). Blocking; invoke on `Dispatchers.IO`.
     pub fn home_shelves(&self) -> Result<Vec<Shelf>, CoreError> {
         catch(|| {
-            Err(CoreError::NotImplemented {
-                message: "home_shelves awaiting innertube.rs & ytmapi.rs port".to_owned(),
-            })
+            self.rt
+                .block_on(self.backend.home_shelves())
+                .map_err(map_err)
         })
     }
 
-    /// Skeleton placeholder for Phase 1 `innertube.rs` / `webmusic.rs` stream resolver port.
+    /// Searches YouTube Music songs (with video fallback if empty). Blocking; invoke on `Dispatchers.IO`.
+    pub fn search_tracks(&self, query: String) -> Result<Vec<Track>, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.search_tracks(&query))
+                .map_err(map_err)
+        })
+    }
+
+    /// Resolves an audio stream URL using `VISIONOS` / `VISIONOS_HLS` / `IOS_PRODUCER`.
+    /// Blocking; invoke on `Dispatchers.IO`.
     pub fn resolve_audio(
         &self,
         video_id: String,
-        _quality: AudioQualityPref,
+        quality: AudioQualityPref,
     ) -> Result<ResolvedAudio, CoreError> {
         catch(|| {
-            Err(CoreError::NotImplemented {
-                message: format!(
-                    "resolve_audio({video_id}) awaiting innertube.rs & webmusic.rs port"
-                ),
-            })
+            self.rt
+                .block_on(self.backend.resolve_audio(&video_id, quality))
+                .map_err(map_err)
         })
     }
 }

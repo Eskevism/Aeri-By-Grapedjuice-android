@@ -3,6 +3,7 @@ package com.example.playback
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -42,12 +43,29 @@ class PlaybackService : MediaSessionService() {
         addListener(object : Player.Listener {
           override fun onAudioSessionIdChanged(audioSessionId: Int) {
             loudnessController.attach(audioSessionId)
+            applyItemExtras(currentMediaItem)
+          }
+
+          override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            applyItemExtras(mediaItem)
           }
         })
       }
 
     loudnessController.attach(player.audioSessionId)
     mediaSession = MediaSession.Builder(this, player).build()
+  }
+
+  private fun applyItemExtras(mediaItem: MediaItem?) {
+    val extras = mediaItem?.mediaMetadata?.extras ?: return
+    extras.getString(EXTRA_USER_AGENT)?.takeIf { it.isNotBlank() }?.let { ua ->
+      YtmOkHttpFactory.setActiveUserAgent(ua)
+    }
+    if (extras.containsKey(EXTRA_LOUDNESS_DB)) {
+      loudnessController.applyLoudnessDb(extras.getFloat(EXTRA_LOUDNESS_DB))
+    } else {
+      loudnessController.applyLoudnessDb(null)
+    }
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -61,5 +79,12 @@ class PlaybackService : MediaSessionService() {
       mediaSession = null
     }
     super.onDestroy()
+  }
+
+  companion object {
+    const val EXTRA_USER_AGENT = "aeri.user_agent"
+    const val EXTRA_LOUDNESS_DB = "aeri.loudness_db"
+    const val EXTRA_IS_HLS = "aeri.is_hls"
+    const val EXTRA_ORIGIN = "aeri.origin"
   }
 }

@@ -3,14 +3,23 @@ package com.example.core
 import android.content.Context
 import android.os.LocaleList
 import com.example.security.AndroidSecretStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import uniffi.ytm_core.AudioQualityPref
 import uniffi.ytm_core.CoreConfig
 import uniffi.ytm_core.CoreEvent
+import uniffi.ytm_core.CoreException
 import uniffi.ytm_core.CoreHandle
 import uniffi.ytm_core.CoreStatus
 import uniffi.ytm_core.EventListener
+import uniffi.ytm_core.ParsedLink
+import uniffi.ytm_core.ResolvedAudio
+import uniffi.ytm_core.Shelf
+import uniffi.ytm_core.StreamOrigin
+import uniffi.ytm_core.Track
 import java.util.TimeZone
 
 sealed interface CoreState {
@@ -22,7 +31,7 @@ sealed interface CoreState {
 
 /**
  * Owns the singleton `CoreHandle` lifecycle, Android Keystore secret store,
- * timezone/locale synchronization, and background event stream from Rust.
+ * timezone/locale synchronization, IO-dispatched InnerTube calls, and Rust events.
  */
 class CoreRepository(context: Context) : EventListener {
   private val appContext = context.applicationContext
@@ -64,7 +73,7 @@ class CoreRepository(context: Context) : EventListener {
       val status = core.status()
       _hasSavedSession.value = status.signedIn
       _state.value = CoreState.Ready(status)
-    } catch (e: UnsatisfiedLinkError) {
+    } catch (_: UnsatisfiedLinkError) {
       _state.value = CoreState.NativeMissing(
         message = "libytm_core.so (arm64-v8a) belum dibundel. Push ke GitHub agar Actions membangun native library.",
         storedSessionPresent = _hasSavedSession.value,
@@ -72,6 +81,50 @@ class CoreRepository(context: Context) : EventListener {
     } catch (t: Throwable) {
       _state.value = CoreState.Error(t.message ?: t::class.java.simpleName)
     }
+  }
+
+  suspend fun loadHomeShelves(): Result<List<Shelf>> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(
+      IllegalStateException("libytm_core.so belum aktif. Bangun APK melalui GitHub Actions."),
+    )
+    runCatching { core.homeShelves() }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun searchTracks(query: String): Result<List<Track>> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(
+      IllegalStateException("libytm_core.so belum aktif. Bangun APK melalui GitHub Actions."),
+    )
+    runCatching { core.searchTracks(query) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun resolveAudio(
+    videoId: String,
+    quality: AudioQualityPref = AudioQualityPref.PLAY,
+  ): Result<ResolvedAudio> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(
+      IllegalStateException("libytm_core.so belum aktif. Bangun APK melalui GitHub Actions."),
+    )
+    runCatching { core.resolveAudio(videoId, quality) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun parseLink(text: String): ParsedLink? = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext null
+    runCatching { core.parseLink(text) }.getOrNull()
+  }
+
+  fun markVisionosHls() {
+    val core = handle ?: return
+    runCatching { core.markVisionosHls() }
+    refreshStatus()
+  }
+
+  fun markStreamRefused(videoId: String, origin: StreamOrigin) {
+    val core = handle ?: return
+    runCatching { core.markStreamRefused(videoId, origin) }
+  }
+
+  fun postNotice(message: String) {
+    _lastNotice.value = message
   }
 
   fun onCookieCaptured(cookieHeader: String) {
@@ -156,6 +209,18 @@ class CoreRepository(context: Context) : EventListener {
     runCatching { core.status() }.onSuccess {
       _state.value = CoreState.Ready(it)
     }
+  }
+
+  private fun friendlyError(t: Throwable): Throwable = when (t) {
+    is CoreException.BotCheck -> IllegalStateException(
+      "Google meminta verifikasi bot. Coba beberapa saat lagi atau gunakan akun/jaringan lain.",
+      t,
+    )
+    is CoreException.NotSignedIn -> IllegalStateException(
+      "Lagu atau halaman ini memerlukan akun Google.",
+      t,
+    )
+    else -> IllegalStateException(t.message ?: "Gagal menghubungi YouTube Music.", t)
   }
 
   fun close() {

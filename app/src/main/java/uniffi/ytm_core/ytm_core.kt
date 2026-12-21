@@ -104,6 +104,7 @@ data class Shelf(
   var title: String,
   var kind: ShelfKind,
   var cards: List<Card>,
+  var tracks: List<Track>,
 )
 
 data class ResolvedAudio(
@@ -168,10 +169,12 @@ class CoreHandle(
   fun setContentLocale(hl: String?, gl: String?): Unit = error("UniFFI stub")
   fun setProxy(proxyUrl: String?): Unit = error("UniFFI stub")
   fun markVisionosHls(): Unit = error("UniFFI stub")
+  fun markStreamRefused(videoId: String, origin: StreamOrigin): Unit = error("UniFFI stub")
   fun parseLink(text: String): ParsedLink? = error("UniFFI stub")
   fun formatCount(count: ULong): String = error("UniFFI stub")
   fun warmSolver(): Unit = error("UniFFI stub")
   fun homeShelves(): List<Shelf> = error("UniFFI stub")
+  fun searchTracks(query: String): List<Track> = error("UniFFI stub")
   fun resolveAudio(videoId: String, quality: AudioQualityPref): ResolvedAudio = error("UniFFI stub")
 
   override fun close() {}

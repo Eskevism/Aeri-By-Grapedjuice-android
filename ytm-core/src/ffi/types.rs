@@ -138,6 +138,7 @@ pub struct Shelf {
     pub title: String,
     pub kind: ShelfKind,
     pub cards: Vec<Card>,
+    pub tracks: Vec<Track>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

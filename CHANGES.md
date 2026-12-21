@@ -21,6 +21,11 @@ dari source code upstream:
   - Memporting `src/jsc.rs` (batas stack Android 6 MiB pada worker thread 8 MiB), `src/locale.rs`, `src/i18n.rs` (tanpa `fluent_templates`/`sys_locale`/`OUT_DIR/locales.rs`), dan `src/link.rs` (tanpa `egui::Event`/Fase 2).
   - Menambahkan lapisan UniFFI `ytm-core/src/ffi/` (`CoreHandle`, `SecretStore`, `EventListener`), `ytm-core/src/platform/` (`vault`, `proxy` rustls-tls, `clock`), dan binary `src/bin/uniffi-bindgen.rs`.
   - Mengonfigurasi Gradle (`media3` 1.5.1, `jna` 5.17.0, `coil`, `applicationId` unik), `AndroidManifest.xml` (izin jaringan/foreground `mediaPlayback`/notifikasi), ikon adaptif Aeri, `AndroidSecretStore` (Android Keystore AES-GCM), `GoogleSignInWebView` (wipe cookie otomatis), `PlaybackService` (Media3 + `OkHttp` failover `second_host` + `LoudnessEnhancer`), dan shell Jetpack Compose Material 3.
+- **2026-12-21 — MVP Fase 1: Mode Tamu (Beranda, Cari, & Playback Audio)**
+  - Memperbarui Rust toolchain CI ke `stable` (`rust-version = "1.87"`), mengaktifkan feature `bindgen` pada `rquickjs` dengan `libclang-dev` dan `BINDGEN_EXTRA_CLANG_ARGS`, serta menggunakan Gradle `9.3.1` pada `.github/workflows/build.yml`.
+  - Memporting modul inti ke `ytm-core/src/core/`: `model.rs` (tanpa `egui`), `quality.rs` (`lofty` di belakang feature `local-files`), `stream_net.rs` (`second_host`, `expires_at_secs`), `innertube.rs` (`VISIONOS`, `VISIONOS_HLS` manifest `.m3u8`, `IOS_PRODUCER`), `webmusic.rs` (`SAPISIDHASH` tanpa `uuid`), `ytmapi.rs` (pakai `ClockInfo` Android), `ytm.rs` (parsing Home & Search), dan `backend.rs` (koordinator + fallback HLS).
+  - Mengekspos `home_shelves`, `search_tracks`, `resolve_audio`, `mark_visionos_hls`, dan `mark_stream_refused` lewat UniFFI `CoreHandle` (`ffi/api.rs`, `ffi/types.rs`) dan menyinkronkan stub Kotlin `uniffi/ytm_core/ytm_core.kt`.
+  - Menyambungkan `CoreRepository`, `AeriViewModel`, `PlaybackService` (per-item `User-Agent`, `LoudnessEnhancer`, fallback HTTP 403 ke HLS), serta layar Compose `HomeScreen`, `SearchScreen`, dan `MiniPlayerBar`.
 
 ## Kepatuhan Lisensi
 

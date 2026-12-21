@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["ytm-core"]
+
+[workspace.package]
+version = "0.5.0"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-only"
+repository = "https://github.com/grapedjuice/ytm-rs"
+
+[workspace.dependencies]
+anyhow = "1.0.104"
+base64 = "0.22.1"
+bytes = "1.12.1"
+crossbeam-channel = "0.5.17"
+log = "0.4.34"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json", "socks"] }
+rquickjs = "0.14.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+sha1 = "0.10.7"
+sha2 = "0.10.9"
+thiserror = "2.0"
+tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+uniffi = "0.29"
+url = "2.5.8"
+
+[workspace.dependencies.android_logger]
+version = "0.15"
+
+# Release profile for Android arm64-v8a native library (libytm_core.so).
+# Keep panic = "unwind" so every UniFFI entrypoint can catch panics via catch_unwind
+# and convert them into typed errors instead of crashing the Android process.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 2

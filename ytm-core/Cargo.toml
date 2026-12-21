@@ -1,0 +1,69 @@
+[package]
+name = "ytm-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Android core library (UniFFI) ported from ytm-rs v0.5.0 (Aeri)"
+
+[lib]
+name = "ytm_core"
+crate-type = ["cdylib", "lib"]
+
+# Host-side Kotlin binding generator. Run with:
+#   cargo run --package ytm-core --features cli --bin uniffi-bindgen -- \
+#     generate --library target/aarch64-linux-android/release/libytm_core.so \
+#     --language kotlin --out-dir app/src/main/java
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+default = []
+# Enable only on host when running `uniffi-bindgen` so clap/goblin are never
+# linked into libytm_core.so inside the APK.
+cli = ["uniffi/cli"]
+# Phase 2 optional features (uncomment dependencies below when enabling):
+# local-files = ["dep:lofty"]
+# custom-sources = ["dep:roxmltree"]
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+bytes.workspace = true
+crossbeam-channel.workspace = true
+log.workspace = true
+# Switched from default-tls (OpenSSL) to rustls-tls (bundled webpki roots)
+# so cross-compilation to aarch64-linux-android needs zero OpenSSL sysroot setup.
+reqwest.workspace = true
+# Embedded QuickJS solver for WEB_REMIX base.js (sts, n throttling, signatureCipher).
+# Replaces Node.js completely on Android.
+rquickjs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uniffi.workspace = true
+url.workspace = true
+
+# Phase 2 / deferred dependencies (kept commented out to keep APK & CI builds lean):
+# roxmltree = "0.21.1"           # dash.rs custom FLAC sources (Phase 2)
+# lofty = "0.25.5"               # local downloaded file tags (Phase 2)
+# futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
+# fluent-templates = "0.15.1"    # i18n if kept in Rust instead of Android strings.xml
+# sys-locale = "0.3.2"
+# flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
+# rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+# hmac = "0.12.1"
+# md-5 = "0.10"
+# unicode-normalization = "0.1.26"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1.53.2", features = ["test-util"] }

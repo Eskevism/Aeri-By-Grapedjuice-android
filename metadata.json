@@ -1,0 +1,6 @@
+{
+  "name": "Aeri",
+  "description": "Port Android native dari ytm-rs v0.5.0 (YouTube Music client, GPL-3.0-only)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

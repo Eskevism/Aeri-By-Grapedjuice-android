@@ -1,0 +1,179 @@
+//! UniFFI records and enums shared between `ytm-core` (Rust) and Android (Kotlin).
+//!
+//! Deliberately avoids any desktop types (`egui::Rect`, `std::process::Child`, etc.).
+
+#[derive(Debug, Clone, uniffi::Error, thiserror::Error)]
+pub enum CoreError {
+    #[error("network error: {message}")]
+    Network { message: String },
+    #[error("bot check triggered: please complete verification")]
+    BotCheck,
+    #[error("not signed in")]
+    NotSignedIn,
+    #[error("not implemented yet in skeleton: {message}")]
+    NotImplemented { message: String },
+    #[error("invalid argument: {message}")]
+    InvalidArgument { message: String },
+    #[error("storage error: {message}")]
+    Storage { message: String },
+    #[error("solver error: {message}")]
+    Solver { message: String },
+    #[error("internal panic: {message}")]
+    Internal { message: String },
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CoreConfig {
+    /// App-private directory for cached QuickJS player scripts (`context.filesDir`).
+    pub data_dir: String,
+    /// Optional preferred UI language code (e.g. `"id-ID"`, `"en-US"`).
+    pub ui_language: Option<String>,
+    /// System language tags from Android `LocaleList.getDefault()`.
+    pub system_locales: Vec<String>,
+    /// YouTube content language (`hl`, e.g. `"en"`, `"id"`).
+    pub content_hl: Option<String>,
+    /// YouTube content region (`gl`, e.g. `"US"`, `"ID"`).
+    pub content_gl: Option<String>,
+    /// IANA timezone ID from `TimeZone.getDefault().id` (e.g. `"Asia/Jakarta"`).
+    pub tz_name: String,
+    /// Current UTC offset in minutes from `TimeZone.getDefault()`.
+    pub utc_offset_minutes: i32,
+    /// Optional proxy URL shared with ExoPlayer's `OkHttpClient`.
+    pub proxy_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AudioCodec {
+    Opus,
+    Aac,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StreamOrigin {
+    VisionOs,
+    VisionOsHls,
+    IosProducer,
+    WebRemix,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AudioQualityPref {
+    Play,
+    Opus,
+    Aac,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CropRect {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Thumb {
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+    pub crop: Option<CropRect>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Track {
+    pub video_id: String,
+    pub title: String,
+    pub artist: String,
+    pub artist_id: Option<String>,
+    pub album: Option<String>,
+    pub album_id: Option<String>,
+    pub duration_secs: Option<u32>,
+    pub thumbnail_url: Option<String>,
+    pub explicit: bool,
+    pub is_video: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum LinkTarget {
+    Album { browse_id: String },
+    Artist { browse_id: String },
+    Playlist { playlist_id: String },
+}
+
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum ParsedLink {
+    Song {
+        id: String,
+        list: Option<String>,
+        start_secs: Option<u32>,
+    },
+    Page {
+        target: LinkTarget,
+    },
+    Resolve {
+        url: String,
+    },
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Card {
+    pub title: String,
+    pub subtitle: String,
+    pub thumbnail_url: Option<String>,
+    pub video_id: Option<String>,
+    pub target: Option<LinkTarget>,
+}
+
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum ShelfKind {
+    QuickPicks,
+    Carousel,
+    List,
+    Charts,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Shelf {
+    pub title: String,
+    pub kind: ShelfKind,
+    pub cards: Vec<Card>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ResolvedAudio {
+    pub video_id: String,
+    pub url: String,
+    pub user_agent: String,
+    pub mime_type: String,
+    pub codec: AudioCodec,
+    pub bitrate_bps: u32,
+    pub origin: StreamOrigin,
+    pub is_hls: bool,
+    /// Relative to -14 LUFS, forwarded to Android `LoudnessController`.
+    pub loudness_db: Option<f32>,
+    /// Epoch seconds when the signed URL is expected to expire.
+    pub expires_at_secs: Option<i64>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CoreStatus {
+    pub version: String,
+    pub ui_language: String,
+    pub content_hl: String,
+    pub content_gl: String,
+    pub signed_in: bool,
+    pub solver_ready: bool,
+    pub visionos_hls_sticky: bool,
+    pub proxy_configured: bool,
+    pub tz_name: String,
+}
+
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum CoreEvent {
+    SessionChanged { signed_in: bool, account_name: Option<String> },
+    SolverReady { player_id: String, sts: u32 },
+    VisionOsHlsSticky { enabled: bool },
+    RateLimited { retry_after_secs: u32 },
+    ErrorNotice { message: String },
+}

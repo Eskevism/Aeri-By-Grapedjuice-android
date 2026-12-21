@@ -1,0 +1,178 @@
+// This file is a compile-time placeholder matching the exact UniFFI 0.29 public API
+// of `ytm-core/src/ffi/`. In GitHub Actions, `uniffi-bindgen` overwrites this file
+// with the real JNA bindings generated from `target/aarch64-linux-android/release/libytm_core.so`.
+@file:Suppress("unused", "UNUSED_PARAMETER")
+
+package uniffi.ytm_core
+
+sealed class CoreException(message: String) : Exception(message) {
+  class Network(val message_: String) : CoreException(message_)
+  class BotCheck : CoreException("bot check triggered")
+  class NotSignedIn : CoreException("not signed in")
+  class NotImplemented(val message_: String) : CoreException(message_)
+  class InvalidArgument(val message_: String) : CoreException(message_)
+  class Storage(val message_: String) : CoreException(message_)
+  class Solver(val message_: String) : CoreException(message_)
+  class Internal(val message_: String) : CoreException(message_)
+}
+
+data class CoreConfig(
+  var dataDir: String,
+  var uiLanguage: String?,
+  var systemLocales: List<String>,
+  var contentHl: String?,
+  var contentGl: String?,
+  var tzName: String,
+  var utcOffsetMinutes: Int,
+  var proxyUrl: String?,
+)
+
+enum class AudioCodec {
+  OPUS,
+  AAC,
+  UNKNOWN,
+}
+
+enum class StreamOrigin {
+  VISION_OS,
+  VISION_OS_HLS,
+  IOS_PRODUCER,
+  WEB_REMIX,
+}
+
+enum class AudioQualityPref {
+  PLAY,
+  OPUS,
+  AAC,
+}
+
+data class CropRect(
+  var left: Float,
+  var top: Float,
+  var right: Float,
+  var bottom: Float,
+)
+
+data class Thumb(
+  var url: String,
+  var width: UInt,
+  var height: UInt,
+  var crop: CropRect?,
+)
+
+data class Track(
+  var videoId: String,
+  var title: String,
+  var artist: String,
+  var artistId: String?,
+  var album: String?,
+  var albumId: String?,
+  var durationSecs: UInt?,
+  var thumbnailUrl: String?,
+  var explicit: Boolean,
+  var isVideo: Boolean,
+)
+
+sealed class LinkTarget {
+  data class Album(var browseId: String) : LinkTarget()
+  data class Artist(var browseId: String) : LinkTarget()
+  data class Playlist(var playlistId: String) : LinkTarget()
+}
+
+sealed class ParsedLink {
+  data class Song(var id: String, var list: String?, var startSecs: UInt?) : ParsedLink()
+  data class Page(var target: LinkTarget) : ParsedLink()
+  data class Resolve(var url: String) : ParsedLink()
+}
+
+data class Card(
+  var title: String,
+  var subtitle: String,
+  var thumbnailUrl: String?,
+  var videoId: String?,
+  var target: LinkTarget?,
+)
+
+enum class ShelfKind {
+  QUICK_PICKS,
+  CAROUSEL,
+  LIST,
+  CHARTS,
+}
+
+data class Shelf(
+  var title: String,
+  var kind: ShelfKind,
+  var cards: List<Card>,
+)
+
+data class ResolvedAudio(
+  var videoId: String,
+  var url: String,
+  var userAgent: String,
+  var mimeType: String,
+  var codec: AudioCodec,
+  var bitrateBps: UInt,
+  var origin: StreamOrigin,
+  var isHls: Boolean,
+  var loudnessDb: Float?,
+  var expiresAtSecs: Long?,
+)
+
+data class CoreStatus(
+  var version: String,
+  var uiLanguage: String,
+  var contentHl: String,
+  var contentGl: String,
+  var signedIn: Boolean,
+  var solverReady: Boolean,
+  var visionosHlsSticky: Boolean,
+  var proxyConfigured: Boolean,
+  var tzName: String,
+)
+
+sealed class CoreEvent {
+  data class SessionChanged(var signedIn: Boolean, var accountName: String?) : CoreEvent()
+  data class SolverReady(var playerId: String, var sts: UInt) : CoreEvent()
+  data class VisionOsHlsSticky(var enabled: Boolean) : CoreEvent()
+  data class RateLimited(var retryAfterSecs: UInt) : CoreEvent()
+  data class ErrorNotice(var message: String) : CoreEvent()
+}
+
+interface SecretStore {
+  fun getSecret(key: String): String?
+  fun setSecret(key: String, value: String): Boolean
+  fun deleteSecret(key: String): Boolean
+}
+
+interface EventListener {
+  fun onEvent(event: CoreEvent)
+}
+
+class CoreHandle(
+  config: CoreConfig,
+  secrets: SecretStore,
+  listener: EventListener,
+) : AutoCloseable {
+  init {
+    // Load the real native library when present (arm64-v8a built by GitHub Actions).
+    // Throws UnsatisfiedLinkError in preview builds that omit libytm_core.so.
+    System.loadLibrary("ytm_core")
+    throw UnsatisfiedLinkError("UniFFI stub active: run uniffi-bindgen via GitHub Actions")
+  }
+
+  fun status(): CoreStatus = error("UniFFI stub")
+  fun setCookie(cookieHeader: String): Unit = error("UniFFI stub")
+  fun logout(): Unit = error("UniFFI stub")
+  fun updateClock(tzName: String, utcOffsetMinutes: Int): Unit = error("UniFFI stub")
+  fun setContentLocale(hl: String?, gl: String?): Unit = error("UniFFI stub")
+  fun setProxy(proxyUrl: String?): Unit = error("UniFFI stub")
+  fun markVisionosHls(): Unit = error("UniFFI stub")
+  fun parseLink(text: String): ParsedLink? = error("UniFFI stub")
+  fun formatCount(count: ULong): String = error("UniFFI stub")
+  fun warmSolver(): Unit = error("UniFFI stub")
+  fun homeShelves(): List<Shelf> = error("UniFFI stub")
+  fun resolveAudio(videoId: String, quality: AudioQualityPref): ResolvedAudio = error("UniFFI stub")
+
+  override fun close() {}
+}

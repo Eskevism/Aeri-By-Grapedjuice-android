@@ -20,6 +20,20 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    if (project.findProperty("onlyArm64")?.toString()?.toBoolean() == true) {
+      ndk {
+        abiFilters += listOf("arm64-v8a")
+      }
+    }
+  }
+
+  packaging {
+    jniLibs {
+      // Ensures libytm_core.so and libjnidispatch.so extract cleanly across all
+      // Android versions (including 16 KB page-size devices).
+      useLegacyPackaging = true
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

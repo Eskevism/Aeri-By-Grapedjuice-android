@@ -1,7 +1,9 @@
 package com.example.core
 
 import android.content.Context
+import android.os.Build
 import android.os.LocaleList
+import android.util.Log
 import com.example.security.AndroidSecretStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,7 @@ import uniffi.ytm_core.ResolvedAudio
 import uniffi.ytm_core.Shelf
 import uniffi.ytm_core.StreamOrigin
 import uniffi.ytm_core.Track
+import java.io.File
 import java.util.TimeZone
 
 sealed interface CoreState {
@@ -37,6 +40,7 @@ class CoreRepository(context: Context) : EventListener {
   private val appContext = context.applicationContext
   private val secretStore = AndroidSecretStore(appContext)
   private var handle: CoreHandle? = null
+  private var lastInitError: String? = null
 
   private val _state = MutableStateFlow<CoreState>(CoreState.Initializing)
   val state: StateFlow<CoreState> = _state.asStateFlow()
@@ -70,30 +74,53 @@ class CoreRepository(context: Context) : EventListener {
     try {
       val core = CoreHandle(config, secretStore, this)
       handle = core
+      lastInitError = null
       val status = core.status()
       _hasSavedSession.value = status.signedIn
       _state.value = CoreState.Ready(status)
-    } catch (_: UnsatisfiedLinkError) {
+    } catch (e: UnsatisfiedLinkError) {
+      val detail = formatNativeError(e)
+      Log.e(TAG, detail, e)
+      lastInitError = detail
       _state.value = CoreState.NativeMissing(
-        message = "libytm_core.so (arm64-v8a) belum dibundel. Push ke GitHub agar Actions membangun native library.",
+        message = detail,
         storedSessionPresent = _hasSavedSession.value,
       )
     } catch (t: Throwable) {
-      _state.value = CoreState.Error(t.message ?: t::class.java.simpleName)
+      val detail = formatThrowable(t)
+      Log.e(TAG, "CoreHandle init failed: $detail", t)
+      lastInitError = detail
+      _state.value = CoreState.Error(detail)
     }
   }
 
-  suspend fun loadHomeShelves(): Result<List<Shelf>> = withContext(Dispatchers.IO) {
-    val core = handle ?: return@withContext Result.failure(
-      IllegalStateException("libytm_core.so belum aktif. Bangun APK melalui GitHub Actions."),
+  private fun formatNativeError(e: UnsatisfiedLinkError): String {
+    val nativeDir = appContext.applicationInfo.nativeLibraryDir
+    val bundled = runCatching {
+      File(nativeDir).list()?.sorted()?.joinToString(", ")
+    }.getOrNull().orEmpty().ifBlank { "(kosong / tidak terbaca)" }
+    val abis = Build.SUPPORTED_ABIS.joinToString(", ")
+    val cause = e.cause?.let { "\nCause: ${it::class.java.simpleName}: ${it.message}" }.orEmpty()
+    return "${e::class.java.simpleName}: ${e.message ?: "(tanpa pesan)"}$cause\nABI HP: $abis\nnativeLibraryDir: $bundled"
+  }
+
+  private fun formatThrowable(t: Throwable): String {
+    val cause = t.cause?.let { " | cause=${it::class.java.simpleName}: ${it.message}" }.orEmpty()
+    return "${t::class.java.simpleName}: ${t.message ?: "(tanpa pesan)"}$cause"
+  }
+
+  private fun unavailableCoreError(): IllegalStateException =
+    IllegalStateException(
+      lastInitError ?: "CoreHandle gagal diinisialisasi tanpa detail error.",
     )
+
+  suspend fun loadHomeShelves(): Result<List<Shelf>> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
     runCatching { core.homeShelves() }.recoverCatching { throw friendlyError(it) }
   }
 
   suspend fun searchTracks(query: String): Result<List<Track>> = withContext(Dispatchers.IO) {
-    val core = handle ?: return@withContext Result.failure(
-      IllegalStateException("libytm_core.so belum aktif. Bangun APK melalui GitHub Actions."),
-    )
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
     runCatching { core.searchTracks(query) }.recoverCatching { throw friendlyError(it) }
   }
 
@@ -101,9 +128,7 @@ class CoreRepository(context: Context) : EventListener {
     videoId: String,
     quality: AudioQualityPref = AudioQualityPref.PLAY,
   ): Result<ResolvedAudio> = withContext(Dispatchers.IO) {
-    val core = handle ?: return@withContext Result.failure(
-      IllegalStateException("libytm_core.so belum aktif. Bangun APK melalui GitHub Actions."),
-    )
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
     runCatching { core.resolveAudio(videoId, quality) }.recoverCatching { throw friendlyError(it) }
   }
 
@@ -135,12 +160,13 @@ class CoreRepository(context: Context) : EventListener {
           refreshStatus()
           _lastNotice.value = "Sesi Google disimpan ke Android Keystore."
         }
-        .onFailure { _lastNotice.value = "Gagal menyimpan sesi: ${it.message}" }
+        .onFailure { _lastNotice.value = "Gagal menyimpan sesi: ${formatThrowable(it)}" }
     } else {
       val saved = secretStore.setSecret(KEY_GOOGLE_SESSION, cookieHeader.trim())
       _hasSavedSession.value = saved
+      val detail = lastInitError ?: "CoreHandle belum aktif."
       _state.value = CoreState.NativeMissing(
-        message = "Sesi sudah diamankan di Keystore, menunggu libytm_core.so dari GitHub Actions.",
+        message = "Sesi disimpan di Keystore.\n$detail",
         storedSessionPresent = saved,
       )
       _lastNotice.value = if (saved) {
@@ -160,7 +186,7 @@ class CoreRepository(context: Context) : EventListener {
       secretStore.deleteSecret(KEY_GOOGLE_SESSION)
       _hasSavedSession.value = false
       _state.value = CoreState.NativeMissing(
-        message = "libytm_core.so (arm64-v8a) belum dibundel.",
+        message = lastInitError ?: "CoreHandle belum aktif.",
         storedSessionPresent = false,
       )
     }
@@ -169,12 +195,12 @@ class CoreRepository(context: Context) : EventListener {
 
   fun warmSolver() {
     val core = handle ?: run {
-      _lastNotice.value = "Solver QuickJS aktif setelah APK dibangun via GitHub Actions."
+      _lastNotice.value = unavailableCoreError().message
       return
     }
     runCatching { core.warmSolver() }
       .onSuccess { _lastNotice.value = "Mempersiapkan QuickJS solver di background..." }
-      .onFailure { _lastNotice.value = "Gagal warm-up solver: ${it.message}" }
+      .onFailure { _lastNotice.value = "Gagal warm-up solver: ${formatThrowable(it)}" }
   }
 
   fun clearNotice() {
@@ -206,9 +232,9 @@ class CoreRepository(context: Context) : EventListener {
 
   private fun refreshStatus() {
     val core = handle ?: return
-    runCatching { core.status() }.onSuccess {
-      _state.value = CoreState.Ready(it)
-    }
+    runCatching { core.status() }
+      .onSuccess { _state.value = CoreState.Ready(it) }
+      .onFailure { Log.e(TAG, "status() failed", it) }
   }
 
   private fun friendlyError(t: Throwable): Throwable = when (t) {
@@ -220,7 +246,7 @@ class CoreRepository(context: Context) : EventListener {
       "Lagu atau halaman ini memerlukan akun Google.",
       t,
     )
-    else -> IllegalStateException(t.message ?: "Gagal menghubungi YouTube Music.", t)
+    else -> IllegalStateException(formatThrowable(t), t)
   }
 
   fun close() {
@@ -229,6 +255,7 @@ class CoreRepository(context: Context) : EventListener {
   }
 
   companion object {
+    private const val TAG = "AeriCore"
     const val KEY_GOOGLE_SESSION = "google session"
     const val KEY_PROXY = "proxy"
   }

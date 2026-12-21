@@ -84,14 +84,29 @@ jobs:
             --platform "${ANDROID_API}" \
             -o "app/src/main/jniLibs" \
             build --package ytm-core --release --lib
+          SO_PATH="app/src/main/jniLibs/${ANDROID_ABI}/libytm_core.so"
+          test -s "${SO_PATH}"
+          ls -lh "${SO_PATH}"
+          file "${SO_PATH}"
+          "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "${SO_PATH}" | grep NEEDED || true
 
-      - name: Generate Kotlin UniFFI bindings
+      - name: Generate Kotlin UniFFI bindings (replace stub)
         run: |
+          STUB_FILE="app/src/main/java/uniffi/ytm_core/ytm_core.kt"
+          rm -f "${STUB_FILE}"
           cargo run --package ytm-core --features cli --bin uniffi-bindgen -- \
             generate \
-            --library "target/${RUST_TARGET}/release/libytm_core.so" \
+            --library "app/src/main/jniLibs/${ANDROID_ABI}/libytm_core.so" \
             --language kotlin \
+            --no-format \
             --out-dir "app/src/main/java"
+          echo "Generated UniFFI files:"
+          find app/src/main/java/uniffi -type f -ls
+          test -s "${STUB_FILE}"
+          if grep -q "UniFFI stub active" "${STUB_FILE}"; then
+            echo "::error::UniFFI stub masih aktif setelah uniffi-bindgen!"
+            exit 1
+          fi
 
       - name: Set up Gradle (9.3.1)
         uses: gradle/actions/setup-gradle@v4
@@ -118,7 +133,15 @@ jobs:
 
       - name: Build Android Debug APK
         run: |
-          gradle :app:assembleDebug --no-daemon --stacktrace
+          gradle :app:assembleDebug -PonlyArm64=true --no-daemon --stacktrace
+
+      - name: Verify native libraries inside APK
+        run: |
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          echo "Inspecting ${APK}:"
+          unzip -l "${APK}" | grep -E "lib/.*\.so$" || true
+          unzip -l "${APK}" | grep -q "lib/arm64-v8a/libytm_core.so" || { echo "::error::lib/arm64-v8a/libytm_core.so tidak ditemukan di APK!"; exit 1; }
+          unzip -l "${APK}" | grep -q "lib/arm64-v8a/libjnidispatch.so" || { echo "::error::lib/arm64-v8a/libjnidispatch.so tidak ditemukan di APK!"; exit 1; }
 
       - name: Upload APK & License Notice artifact
         uses: actions/upload-artifact@v4

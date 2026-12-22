@@ -54,6 +54,7 @@ fun CollectionDetailScreen(
   onPlayAll: (List<Track>) -> Unit,
   onShufflePlay: (List<Track>) -> Unit,
   onDownloadPlaylist: (CollectionDetail) -> Unit,
+  onExportPlaylist: (CollectionDetail, Boolean) -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
   onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
@@ -259,6 +260,32 @@ fun CollectionDetailScreen(
               Icon(Icons.Filled.DownloadForOffline, contentDescription = null)
               Spacer(Modifier.width(6.dp))
               Text("Unduh untuk Offline", fontWeight = FontWeight.Medium)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              OutlinedButton(
+                onClick = { onExportPlaylist(detail, true) },
+                enabled = detail.tracks.isNotEmpty(),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(40.dp)
+                  .testTag("collection_export_csv_button"),
+              ) {
+                Text("Ekspor CSV", style = MaterialTheme.typography.labelMedium)
+              }
+              OutlinedButton(
+                onClick = { onExportPlaylist(detail, false) },
+                enabled = detail.tracks.isNotEmpty(),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(40.dp)
+                  .testTag("collection_export_json_button"),
+              ) {
+                Text("Ekspor JSON", style = MaterialTheme.typography.labelMedium)
+              }
             }
           }
         }

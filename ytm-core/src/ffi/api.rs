@@ -816,6 +816,16 @@ impl CoreHandle {
         })
     }
 
+    /// Exports a playlist's title/artist/album/duration/id rows as JSON.
+    pub fn export_playlist_json(&self, detail: CollectionDetail) -> Result<String, CoreError> {
+        catch(|| Ok(crate::playlist_export::export_json(&detail)))
+    }
+
+    /// Exports a playlist as CSV (UTF-8 BOM, CRLF rows, formulas kept as text).
+    pub fn export_playlist_csv(&self, detail: CollectionDetail) -> Result<String, CoreError> {
+        catch(|| Ok(crate::playlist_export::export_csv(&detail)))
+    }
+
     /// Lists songs saved for offline playback, newest first.
     pub fn offline_tracks(&self) -> Result<Vec<OfflineTrack>, CoreError> {
         catch(|| {

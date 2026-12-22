@@ -391,6 +391,18 @@ class CoreRepository(context: Context) : EventListener {
     runCatching { core.clearDownloads() }.recoverCatching { throw friendlyError(it) }
   }
 
+  suspend fun exportPlaylistJson(detail: CollectionDetail): Result<String> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.exportPlaylistJson(detail) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun exportPlaylistCsv(detail: CollectionDetail): Result<String> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.exportPlaylistCsv(detail) }.recoverCatching { throw friendlyError(it) }
+    }
+
   suspend fun setTempo(
     speed: Float,
     keepPitch: Boolean,

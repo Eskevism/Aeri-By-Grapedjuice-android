@@ -49,6 +49,9 @@ dari source code upstream:
   - UniFFI `CoreHandle`: `download_track`, `offline_tracks`, `offline_track_path`, `remove_download`, `clear_downloads`, record baru `OfflineTrack` (stream HLS ditolak dengan pesan jelas).
   - Android: `PlaybackService` memakai `DefaultDataSource` sehingga file `file://` hasil unduhan bisa diputar langsung tanpa jaringan; `AeriViewModel`/`CoreRepository` memutar lagu offline lebih dulu sebelum resolve jaringan dan mengelola antrean unduh playlist.
   - UI: tombol unduh/hapus di Now Playing, tombol "Unduh untuk Offline" di halaman playlist/album, dan seksi "Lagu Offline" di tab Koleksi (putar, hapus satu, hapus semua).
+- **2026-12-22 — Ekspor playlist (`playlist_export.rs`)**
+  - Menambahkan `ytm-core/src/playlist_export.rs` (port upstream): baris metadata urut asli (`position`, `title`, `artists`, `album`, `durationSeconds`, `videoId`, `url`), JSON camelCase, CSV dengan BOM UTF-8 + CRLF + proteksi sel mirip formula (`'`).
+  - UniFFI: `export_playlist_json`, `export_playlist_csv`; Android: tombol "Ekspor CSV" dan "Ekspor JSON" di halaman koleksi yang membuka share sheet sistem.
 
 ## Kepatuhan Lisensi
 

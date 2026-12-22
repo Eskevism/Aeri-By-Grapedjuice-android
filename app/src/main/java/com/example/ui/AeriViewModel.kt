@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
@@ -1250,6 +1251,35 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun clearDownloads() {
     viewModelScope.launch {
       repository.clearDownloads().onSuccess { _offlineTracks.value = emptyList() }
+    }
+  }
+
+  fun exportPlaylist(detail: CollectionDetail, asCsv: Boolean) {
+    viewModelScope.launch {
+      val result = if (asCsv) {
+        repository.exportPlaylistCsv(detail)
+      } else {
+        repository.exportPlaylistJson(detail)
+      }
+      result
+        .onSuccess { text ->
+          val ext = if (asCsv) "csv" else "json"
+          val mime = if (asCsv) "text/csv" else "application/json"
+          val send = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_SUBJECT, detail.title)
+            putExtra(Intent.EXTRA_TITLE, "${detail.title}.$ext")
+            putExtra(Intent.EXTRA_TEXT, text)
+          }
+          val chooser = Intent.createChooser(send, "Ekspor ${detail.title}").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          runCatching { getApplication<Application>().startActivity(chooser) }
+            .onFailure { repository.postNotice("Tidak ada aplikasi untuk berbagi ekspor.") }
+        }
+        .onFailure { err ->
+          repository.postNotice("Gagal mengekspor playlist: ${err.message ?: "kesalahan tidak diketahui"}")
+        }
     }
   }
 

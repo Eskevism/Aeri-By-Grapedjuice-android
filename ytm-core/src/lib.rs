@@ -13,6 +13,7 @@ pub mod link;
 pub mod lyrics_cache;
 pub mod offline_playlists;
 pub mod platform;
+pub mod playlist_export;
 pub mod ratings;
 pub mod shuffle;
 

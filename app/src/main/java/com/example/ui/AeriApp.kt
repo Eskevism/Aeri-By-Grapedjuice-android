@@ -356,6 +356,7 @@ fun AeriApp(viewModel: AeriViewModel) {
                   onPlayAll = { tracks -> viewModel.playAll(tracks) },
                   onShufflePlay = { tracks -> viewModel.shufflePlay(tracks) },
                   onDownloadPlaylist = { detail -> viewModel.downloadPlaylist(detail.tracks) },
+                  onExportPlaylist = { detail, asCsv -> viewModel.exportPlaylist(detail, asCsv) },
                   onTrackClick = { track, list -> viewModel.playTrack(track, list) },
                   onArtistClick = { artistId, artistName ->
                     viewModel.closeCollection()

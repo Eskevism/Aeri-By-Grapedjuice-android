@@ -85,7 +85,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -890,6 +893,7 @@ private fun LyricsPanel(
         val listState = rememberLazyListState()
         val context = LocalContext.current
         var showExtra by remember(lyricsState.videoId) { mutableStateOf(false) }
+        var karaoke by remember(lyricsState.videoId) { mutableStateOf(true) }
         var extras by remember(lyricsState.videoId, result) { mutableStateOf<LyricsExtras?>(null) }
         LaunchedEffect(showExtra, lyricsState.videoId, result) {
           if (showExtra && extras == null) {
@@ -927,11 +931,24 @@ private fun LyricsPanel(
           modifier = Modifier.fillMaxSize(),
         ) {
           item(key = "lyrics_extra_toggle") {
-            TextButton(
-              onClick = { showExtra = !showExtra },
-              modifier = Modifier.testTag("lyrics_translate_toggle"),
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              Text(if (showExtra) "Sembunyikan Terjemahan" else "Terjemahkan Lirik")
+              TextButton(
+                onClick = { showExtra = !showExtra },
+                modifier = Modifier.testTag("lyrics_translate_toggle"),
+              ) {
+                Text(if (showExtra) "Sembunyikan Terjemahan" else "Terjemahkan Lirik")
+              }
+              if (synced) {
+                TextButton(
+                  onClick = { karaoke = !karaoke },
+                  modifier = Modifier.testTag("lyrics_karaoke_toggle"),
+                ) {
+                  Text(if (karaoke) "Karaoke: Aktif" else "Karaoke: Mati")
+                }
+              }
             }
           }
           itemsIndexed(
@@ -943,6 +960,28 @@ private fun LyricsPanel(
             val displayText = if (line.instrumental) "♪ ♪ ♪" else line.text
             val romanLine = if (showExtra) extras?.roman?.getOrNull(index) else null
             val transLine = if (showExtra) extras?.trans?.getOrNull(index) else null
+            // Karaoke highlight: words of the active line light up with the playback position.
+            val karaokeText = if (isActive && synced && karaoke && !line.instrumental && line.text.isNotBlank()) {
+              val lineStart = line.startMs.toLong()
+              val nextStart = result.lines.getOrNull(index + 1)?.startMs?.toLong() ?: 0L
+              val lineEnd = maxOf(line.endMs.toLong(), nextStart).coerceAtLeast(lineStart + 1L)
+              val frac = ((positionMs - lineStart).toFloat() / (lineEnd - lineStart).toFloat()).coerceIn(0f, 1f)
+              val words = displayText.split(" ")
+              val lit = frac * words.size
+              buildAnnotatedString {
+                words.forEachIndexed { wi, w ->
+                  if (wi > 0) append(" ")
+                  val color = when {
+                    wi < lit.toInt() -> MaterialTheme.colorScheme.primary
+                    wi == lit.toInt() -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                  }
+                  withStyle(SpanStyle(color = color, fontWeight = if (wi == lit.toInt()) FontWeight.Bold else FontWeight.SemiBold)) {
+                    append(w)
+                  }
+                }
+              }
+            } else null
             if (displayText.isNotBlank()) {
               Column(
                 modifier = Modifier
@@ -954,17 +993,21 @@ private fun LyricsPanel(
                   .padding(vertical = 4.dp, horizontal = 4.dp),
               ) {
                 Text(
-                  text = displayText,
+                  text = karaokeText ?: displayText,
                   style = if (isActive) {
                     MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                   } else {
                     MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium)
                   },
-                  color = when {
-                    !synced -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
-                    isActive -> MaterialTheme.colorScheme.primary
-                    isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                  color = if (karaokeText != null) {
+                    androidx.compose.ui.graphics.Color.Unspecified
+                  } else {
+                    when {
+                      !synced -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                      isActive -> MaterialTheme.colorScheme.primary
+                      isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                      else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                    }
                   },
                 )
                 if (!romanLine.isNullOrBlank()) {

@@ -95,6 +95,9 @@ dari source code upstream:
   - `playlists.rs` mendapat `remove_videos` (`ACTION_REMOVE_VIDEO_BY_VIDEO_ID`) dan `edit` (`ACTION_SET_PLAYLIST_NAME`/`DESCRIPTION`/`PRIVACY`); FFI, stub, `CoreRepository`, dan `AeriViewModel` (`removeFromPlaylist`, `editPlaylist`) diperluas.
   - Halaman detail playlist milik pengguna kini punya tombol "Edit Playlist" (dialog nama + deskripsi), tombol hapus per lagu, dan tombol "Hapus Playlist" (hanya untuk playlist berawalan `VL`).
 
+- **2026-12-22 — Mode karaoke lirik**
+  - Di `LyricsPanel`, baris lirik aktif yang tersinkron kini menyorot kata per kata mengikuti posisi pemutaran (kata yang sudah lewat berwarna aksen, kata saat ini tebal, sisanya redup) dengan tombol "Karaoke: Aktif/Mati".
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

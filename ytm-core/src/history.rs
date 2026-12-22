@@ -113,7 +113,7 @@ impl HistoryStore {
         if raw.is_empty() {
             return Vec::new();
         }
-        match parse(&raw) {
+        match Self::parse(&raw) {
             Some(data) => data.entries,
             None => {
                 // Damaged: move aside and restore the weekly backup if one exists.
@@ -125,7 +125,7 @@ impl HistoryStore {
                 log::warn!("history file damaged; moved aside to {}", aside.display());
                 if self.backup.exists() {
                     if let Ok(bytes) = std::fs::read(&self.backup) {
-                        if let Some(data) = parse(&bytes) {
+                        if let Some(data) = Self::parse(&bytes) {
                             let entries = data.entries;
                             self.write_entries(&entries);
                             return entries;

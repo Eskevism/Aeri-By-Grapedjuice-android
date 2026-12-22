@@ -282,10 +282,6 @@ pub enum SongRating {
     Dislike,
 }
 
-fn default_ended() -> String {
-    "done".to_owned()
-}
-
 /// A played song in the on-device listening history.
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct HistoryEntry {
@@ -305,7 +301,7 @@ pub struct HistoryEntry {
     #[serde(default)]
     pub length_ms: Option<u64>,
     /// `open`, `done`, `changed`, `stopped`, `quit` or `crash`.
-    #[serde(default = "default_ended")]
+    #[serde(default)]
     pub ended: String,
     #[serde(default)]
     pub ended_ms: Option<i64>,

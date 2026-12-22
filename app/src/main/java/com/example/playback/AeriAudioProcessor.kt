@@ -542,7 +542,8 @@ private class CrossfeedCoefs(cut: Double, feedDb: Double, rate: Double) {
   }
 }
 
-private class StereoEngine(private val rate: Double) {
+private class StereoEngine(rateHz: Int) {
+  private val rate: Double = rateHz.coerceAtLeast(1).toDouble()
   private val step: Double = 1.0 / max(rate * RAMP_MS / 1000.0, 1.0)
   private var wantCrossfeed: CrossfeedLevel = CrossfeedLevel.OFF
   private var wantMono = false

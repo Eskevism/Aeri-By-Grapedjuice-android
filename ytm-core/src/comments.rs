@@ -84,12 +84,12 @@ pub fn parse_comment_page(page: &Value) -> Vec<Comment> {
                 }
                 if m.get("commentRenderer").is_some() {
                     let r = &m["commentRenderer"];
-                    let text: String = arr(r["contentText"]["runs"])
+                    let text: String = arr(&r["contentText"]["runs"])
                         .iter()
                         .filter_map(|x| x["text"].as_str())
                         .collect();
                     if !text.is_empty() {
-                        let author = arr(r["authorText"]["runs"])
+                        let author = arr(&r["authorText"]["runs"])
                             .first()
                             .and_then(|x| x["text"].as_str())
                             .unwrap_or_default()

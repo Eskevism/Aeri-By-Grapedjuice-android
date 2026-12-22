@@ -345,7 +345,7 @@ pub struct TempoStages {
     pub resample: f32,
 }
 
-/// A song saved for offline playback in the app's private `downloads/` folder.
+/// Editable ID3v2 fields of a downloaded audio file.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FileTags {
     pub title: Option<String>,
@@ -355,6 +355,8 @@ pub struct FileTags {
     pub year: Option<String>,
 }
 
+/// A song saved for offline playback in the app's private `downloads/` folder.
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct OfflineTrack {
     pub track: Track,
     pub file_path: String,

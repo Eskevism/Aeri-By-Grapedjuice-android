@@ -487,7 +487,7 @@ object ScrobbleManager {
       params["artist"] = track.artist
       params["track"] = track.title
       track.album?.takeIf { it.isNotBlank() }?.let { params["album"] = it }
-      track.durationSecs?.takeIf { it > 0 }?.let { params["duration"] = it.toString() }
+      track.durationSecs?.takeIf { it > 0u }?.let { params["duration"] = it.toString() }
       val sig = lastFmSignature(params, secret)
       val form = FormBody.Builder()
       params.forEach { (k, v) -> form.add(k, v) }

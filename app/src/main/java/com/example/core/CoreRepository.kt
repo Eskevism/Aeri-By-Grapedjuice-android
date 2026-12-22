@@ -251,6 +251,52 @@ class CoreRepository(context: Context) : EventListener {
     runCatching { core.recordPlay(track) }.recoverCatching { throw friendlyError(it) }
   }
 
+  suspend fun beginPlay(
+    track: Track,
+    account: String? = null,
+    contextKind: String? = null,
+    contextId: String? = null,
+  ): Result<ULong> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.beginPlay(track, account, contextKind, contextId) }
+      .recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun updatePlayProgress(playId: ULong, heardMs: ULong): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.updatePlayProgress(playId, heardMs) }
+        .recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun finishPlay(playId: ULong, ended: String, heardMs: ULong): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.finishPlay(playId, ended, heardMs) }
+        .recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun exportHistoryJsonl(): Result<String> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.exportHistoryJsonl() }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun saveCustomLyrics(videoId: String, lyrics: LyricsResult): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.saveCustomLyrics(videoId, lyrics) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun customLyrics(videoId: String): LyricsResult? = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext null
+    runCatching { core.customLyrics(videoId) }.getOrNull()
+  }
+
+  suspend fun clearCustomLyrics(videoId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.clearCustomLyrics(videoId) }.recoverCatching { throw friendlyError(it) }
+  }
+
   suspend fun loadHistory(limit: UInt = 100u): Result<List<HistoryEntry>> =
     withContext(Dispatchers.IO) {
       val core = handle ?: return@withContext Result.success(emptyList())

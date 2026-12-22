@@ -38,6 +38,12 @@ dari source code upstream:
   - Menambahkan modul Rust `ytm-core/src/audio/eq.rs` (equalizer 10-band: peaking biquad RBJ, fitting least-squares Välimäki/Liski, `headroom_db`, glide state machine) dan `ytm-core/src/audio/stereo.rs` (crossfeed Bauer/libbs2b, mono, balance constant-power) yang diport langsung dari upstream.
   - Menulis ulang `AeriAudioProcessor.kt` menjadi port 1:1 `eq.rs` (fitted gains, headroom, pre-gain ramp per blok, bypass flat), `stereo.rs` (glide 20 ms, ganti crossfeed menunggu mix turun, idle bypass), `limiter.rs` (look-ahead 2 ms, peak deque monotonik, `boost()`, ceiling 0.891), `reverb.rs` (Freeverb spread 23, mono frame), dan `spectrum.rs` (24 band, jendela 1024 frame).
   - Limiter kini selalu aktif seperti upstream; sakelar `noClip` hanya mengatur headroom EQ.
+- **2026-12-22 — Port penuh fitur inti (`history`, `lyrics_cache`, `offline_playlists`, `tempo`)**
+  - `history.rs`: model play penuh (`open`, `done`, `changed`, `stopped`, `quit`, `crash`), `heard_ms`/`length_ms`/`counted`/`skipped`, konteks & akun, pemulihan file rusak (`history-damaged-*.json`), backup mingguan (`history-backup.json`), dan `export_jsonl`; play `open` saat crash menjadi `crash`.
+  - `lyrics_cache.rs`: startup sweep + sweep tiap 25 tulis, aturan `cacheable(all_ok, duration)`, dan lirik kustom pengguna di `lyrics_custom/` (`save_custom_lyrics`, `custom_lyrics`, `has_custom_lyrics`, `clear_custom_lyrics`) yang tidak kedaluwarsa.
+  - `offline_playlists.rs`: snapshot dikelompokkan per scope login/channel, migrasi format lama, batas 50 playlist, dan pembersihan scope saat ganti akun.
+  - `audio/tempo.rs`: port penuh WSOLA (Hann window, pencarian cross-correlation, buffering/seek) + resampler sinc Blackman, plus `TempoControl.process_interleaved`.
+  - Android: `PlaybackService`/`AeriViewModel`/`CoreRepository` melacak play penuh (`begin_play`, progress tiap 30 dtk, `finish_play` dengan alasan) dan menampilkan riwayat terbaru.
 
 ## Kepatuhan Lisensi
 

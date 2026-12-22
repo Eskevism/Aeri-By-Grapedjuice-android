@@ -139,9 +139,16 @@ impl CoreHandle {
             let solver = Arc::new(jsc::Solver::new(&data_dir));
             let clock = ClockInfo::new(config.tz_name, config.utc_offset_minutes);
 
-            let lyrics_cache = LyricsCache::new(data_dir.join("lyrics_cache"));
+            let lyrics_cache = LyricsCache::new(
+                data_dir.join("lyrics_cache"),
+                data_dir.join("lyrics_custom"),
+            );
             let history = HistoryStore::new(&data_dir);
             let offline = OfflinePlaylists::new(&data_dir);
+            offline.set_scope(
+                if stored_cookie.is_some() { "google" } else { "guest" },
+                "default",
+            );
             let ratings = RatingStore::new(&data_dir);
 
             let api = Arc::new(Api::new(
@@ -227,6 +234,7 @@ impl CoreHandle {
             }
             *self.cookie.lock().unwrap_or_else(|e| e.into_inner()) = Some(trimmed.to_owned());
             self.backend.api.set_cookie(trimmed.to_owned());
+            self.offline.set_scope("google", "default");
             self.epoch.fetch_add(1, Ordering::AcqRel);
             self.listener.on_event(CoreEvent::SessionChanged {
                 signed_in: true,
@@ -240,6 +248,7 @@ impl CoreHandle {
         catch(|| {
             self.vault.delete_google_session();
             *self.cookie.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            self.offline.set_scope("guest", "default");
             self.backend.api.sign_out();
             self.backend.clear_visionos_hls();
             self.epoch.fetch_add(1, Ordering::AcqRel);
@@ -458,7 +467,9 @@ impl CoreHandle {
                 album.as_deref(),
                 duration_secs,
             )?;
-            self.lyrics_cache.store(&video_id, &result);
+            if crate::lyrics_cache::cacheable(true, duration_secs) {
+                self.lyrics_cache.store(&video_id, &result);
+            }
             Ok(result)
         })
     }
@@ -481,8 +492,43 @@ impl CoreHandle {
                 album.as_deref(),
                 duration_secs,
             )?;
-            self.lyrics_cache.store(&video_id, &result);
+            if crate::lyrics_cache::cacheable(true, duration_secs) {
+                self.lyrics_cache.store(&video_id, &result);
+            }
             Ok(result)
+        })
+    }
+
+    /// Saves user-chosen lyrics outside the cache (never expire, never evicted).
+    pub fn save_custom_lyrics(
+        &self,
+        video_id: String,
+        lyrics: LyricsResult,
+    ) -> Result<(), CoreError> {
+        catch(|| {
+            self.lyrics_cache
+                .save_custom(&video_id, &lyrics)
+                .map_err(|e| CoreError::Storage {
+                    detail: format!("{e:#}"),
+                })
+        })
+    }
+
+    pub fn custom_lyrics(&self, video_id: String) -> Result<Option<LyricsResult>, CoreError> {
+        catch(|| Ok(self.lyrics_cache.load_custom(&video_id)))
+    }
+
+    pub fn has_custom_lyrics(&self, video_id: String) -> Result<bool, CoreError> {
+        catch(|| Ok(self.lyrics_cache.has_custom(&video_id)))
+    }
+
+    pub fn clear_custom_lyrics(&self, video_id: String) -> Result<(), CoreError> {
+        catch(|| {
+            self.lyrics_cache
+                .clear_custom(&video_id)
+                .map_err(|e| CoreError::Storage {
+                    detail: format!("{e:#}"),
+                })
         })
     }
 
@@ -530,6 +576,57 @@ impl CoreHandle {
                     detail: format!("{e:#}"),
                 })
         })
+    }
+
+    /// Starts a tracked play (`ended = "open"`), returning its `play_id`.
+    pub fn begin_play(
+        &self,
+        track: Track,
+        account: Option<String>,
+        context_kind: Option<String>,
+        context_id: Option<String>,
+    ) -> Result<u64, CoreError> {
+        catch(|| {
+            let offset = self
+                .clock
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .utc_offset_minutes;
+            Ok(self.history.begin(
+                &track,
+                account,
+                context_kind,
+                context_id,
+                crate::core::unix_ms() as i64,
+                offset,
+            ))
+        })
+    }
+
+    /// Saves the heard time of an active play (every ~30 s and at its end).
+    pub fn update_play_progress(&self, play_id: u64, heard_ms: u64) -> Result<(), CoreError> {
+        catch(|| {
+            self.history.update_progress(play_id, heard_ms);
+            Ok(())
+        })
+    }
+
+    /// Ends a play with `ended` (`done`, `changed`, `stopped`, `quit`).
+    pub fn finish_play(
+        &self,
+        play_id: u64,
+        ended: String,
+        heard_ms: u64,
+    ) -> Result<(), CoreError> {
+        catch(|| {
+            self.history
+                .finish(play_id, &ended, heard_ms, crate::core::unix_ms() as i64);
+            Ok(())
+        })
+    }
+
+    pub fn export_history_jsonl(&self) -> Result<String, CoreError> {
+        catch(|| Ok(self.history.export_jsonl()))
     }
 
     pub fn history_entries(&self, limit: u32) -> Result<Vec<HistoryEntry>, CoreError> {
@@ -876,6 +973,29 @@ impl TempoControl {
 
     pub fn resample(&self, samples: Vec<f32>, channels: u32, ratio: f32) -> Vec<f32> {
         crate::audio::tempo::resample_interleaved(&samples, channels as u16, ratio)
+    }
+
+    /// Runs interleaved PCM through the full WSOLA/sinc tempo engine using the
+    /// current speed, keep-pitch and transpose settings.
+    pub fn process_interleaved(
+        &self,
+        samples: Vec<f32>,
+        channels: u32,
+        sample_rate: u32,
+    ) -> Vec<f32> {
+        let semitones = if self.speed.pitch() > 0.0 {
+            (12.0 * self.speed.pitch().log2()).round() as i32
+        } else {
+            0
+        };
+        crate::audio::tempo::process_all(
+            &samples,
+            channels.clamp(1, 8) as u16,
+            sample_rate.max(8000),
+            self.speed.get(),
+            self.speed.keeps_pitch(),
+            semitones,
+        )
     }
 }
 

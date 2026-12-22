@@ -213,6 +213,16 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private var relatedJob: Job? = null
   private var progressJob: Job? = null
 
+  // Full play-history tracking (upstream history.rs semantics): a row opens when the
+  // song actually starts playing, progress is saved every ~30 s, and it ends with a
+  // reason (done/changed/stopped/quit/crash).
+  private var activePlayId: ULong? = null
+  private var activePlayTrack: Track? = null
+  private var activePlayHeardMs: Long = 0L
+  private var activePlaySavedMs: Long = 0L
+  private var pendingPlayTrack: Track? = null
+  private var playStarting: Boolean = false
+
   private val bridgeListener = object : PlaybackBridge.Listener {
     override fun hasNext(): Boolean = hasNextTrack()
     override fun hasPrevious(): Boolean = hasPreviousTrack()
@@ -237,8 +247,10 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     override fun onIsPlayingChanged(isPlaying: Boolean) {
       updatePlayerState()
       if (isPlaying) {
+        ensurePlayStarted()
         startProgressTicker()
       } else {
+        flushPlayProgress()
         stopProgressTicker()
       }
     }
@@ -246,13 +258,17 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     override fun onPlaybackStateChanged(playbackState: Int) {
       updatePlayerState()
       if (playbackState == Player.STATE_ENDED) {
+        finishActivePlay("done")
         if (repeatMode == RepeatMode.ONE) {
+          activeTrack?.let { pendingPlayTrack = it }
           mediaController?.let { ctrl ->
             ctrl.seekTo(0L)
             ctrl.play()
           }
         } else if (hasNextTrack()) {
           playNext()
+        } else {
+          stopProgressTicker()
         }
       }
     }
@@ -285,6 +301,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
         httpCode != null -> "Gagal memutar audio (HTTP $httpCode)"
         else -> "Gagal memutar audio: ${error.localizedMessage ?: error.errorCodeName}"
       }
+      finishActivePlay("stopped")
       _playerState.value = _playerState.value.copy(
         isResolving = false,
         isBuffering = false,
@@ -339,6 +356,13 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
         val current = _playerState.value
         if (current.positionMs != pos || current.durationMs != dur) {
           _playerState.value = current.copy(positionMs = pos, durationMs = dur)
+        }
+        if (ctrl.isPlaying) {
+          ensurePlayStarted()
+          activePlayHeardMs = maxOf(activePlayHeardMs, pos)
+          if (activePlayHeardMs - activePlaySavedMs >= 30_000L) {
+            flushPlayProgress()
+          }
         }
         delay(250L)
       }
@@ -750,6 +774,8 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   private fun resolveAndPlay(track: Track, resumePositionMs: Long) {
+    finishActivePlay("changed")
+    pendingPlayTrack = track
     activeTrack = track
     resolveJob?.cancel()
     _playerState.value = _playerState.value.copy(
@@ -787,7 +813,6 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
             isResolving = false,
             qualityBadge = badge,
           )
-          recordPlayed(track)
           startMedia3Playback(track, stream, resumePositionMs)
         }
         .onFailure { err ->
@@ -838,6 +863,56 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     ctrl.setMediaItem(mediaItem, resumePositionMs)
     ctrl.prepare()
     ctrl.play()
+  }
+
+  private fun ensurePlayStarted() {
+    if (activePlayId != null || playStarting) return
+    val track = pendingPlayTrack ?: activeTrack ?: return
+    pendingPlayTrack = null
+    activePlayTrack = track
+    activePlayHeardMs = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
+    activePlaySavedMs = activePlayHeardMs
+    val heardAtStart = activePlayHeardMs
+    playStarting = true
+    viewModelScope.launch {
+      repository.beginPlay(track).onSuccess { id ->
+        playStarting = false
+        if (activePlayTrack?.videoId == track.videoId && activePlayId == null) {
+          activePlayId = id
+        } else {
+          repository.finishPlay(id, "changed", heardAtStart.toULong())
+        }
+      }.onFailure {
+        playStarting = false
+      }
+    }
+  }
+
+  private fun flushPlayProgress() {
+    val id = activePlayId ?: return
+    val heard = activePlayHeardMs.coerceAtLeast(0L)
+    if (heard == activePlaySavedMs) return
+    activePlaySavedMs = heard
+    viewModelScope.launch {
+      repository.updatePlayProgress(id, heard.toULong())
+    }
+  }
+
+  private fun finishActivePlay(ended: String) {
+    val pos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
+    activePlayHeardMs = maxOf(activePlayHeardMs, pos)
+    val id = activePlayId
+    val heard = activePlayHeardMs
+    activePlayId = null
+    activePlayTrack = null
+    activePlayHeardMs = 0L
+    activePlaySavedMs = 0L
+    if (id != null) {
+      viewModelScope.launch {
+        repository.finishPlay(id, ended, heard.toULong())
+        repository.loadHistory(100u).onSuccess { _historyState.value = it }
+      }
+    }
   }
 
   private fun hasNextTrack(): Boolean {
@@ -1032,6 +1107,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   private fun recordPlayed(track: Track) {
+    pendingPlayTrack = track
     viewModelScope.launch {
       repository.recordPlay(track)
       repository.loadHistory(100u).onSuccess { _historyState.value = it }
@@ -1084,6 +1160,17 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun activeTrackOrNull(): Track? = activeTrack
 
   override fun onCleared() {
+    val closingId = activePlayId
+    val closingHeard = activePlayHeardMs
+    activePlayId = null
+    activePlayTrack = null
+    if (closingId != null) {
+      runCatching {
+        kotlinx.coroutines.runBlocking {
+          repository.finishPlay(closingId, "quit", closingHeard.toULong())
+        }
+      }
+    }
     stopProgressTicker()
     relatedJob?.cancel()
     PlaybackBridge.detach(bridgeListener)

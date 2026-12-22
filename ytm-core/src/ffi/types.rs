@@ -282,6 +282,10 @@ pub enum SongRating {
     Dislike,
 }
 
+fn default_ended() -> String {
+    "done".to_owned()
+}
+
 /// A played song in the on-device listening history.
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct HistoryEntry {
@@ -294,6 +298,31 @@ pub struct HistoryEntry {
     pub thumbnail_url: Option<String>,
     pub played_at_ms: i64,
     pub play_count: u32,
+    /// Milliseconds of the song actually heard.
+    #[serde(default)]
+    pub heard_ms: u64,
+    /// Song length in ms, when known.
+    #[serde(default)]
+    pub length_ms: Option<u64>,
+    /// `open`, `done`, `changed`, `stopped`, `quit` or `crash`.
+    #[serde(default = "default_ended")]
+    pub ended: String,
+    #[serde(default)]
+    pub ended_ms: Option<i64>,
+    #[serde(default)]
+    pub counted: bool,
+    #[serde(default)]
+    pub skipped: bool,
+    #[serde(default)]
+    pub play_id: u64,
+    #[serde(default)]
+    pub context: Option<String>,
+    #[serde(default)]
+    pub context_id: Option<String>,
+    #[serde(default)]
+    pub account: Option<String>,
+    #[serde(default)]
+    pub utc_offset_min: i32,
 }
 
 /// Reverb room size shared between Rust DSP and Android.

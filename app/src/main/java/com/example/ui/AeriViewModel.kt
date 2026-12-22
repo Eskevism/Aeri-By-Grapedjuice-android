@@ -21,6 +21,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.core.CoreRepository
 import com.example.core.CoreState
+import com.example.core.Heatmap
+import com.example.core.HeatmapClient
+import com.example.playback.ResolvedVideo
+import com.example.playback.VideoResolver
 import com.example.playback.AudioFxStore
 import com.example.playback.PlaybackBridge
 import com.example.playback.PlaybackService
@@ -128,6 +132,16 @@ sealed interface RelatedUiState {
   data class Error(val videoId: String, val message: String) : RelatedUiState
 }
 
+data class VideoModeState(
+  val videoId: String,
+  val title: String,
+  val artist: String,
+  val url: String,
+  val userAgent: String,
+  val mimeType: String,
+  val startPositionMs: Long,
+)
+
 data class PlayerUiState(
   val connected: Boolean = false,
   val isPlaying: Boolean = false,
@@ -198,6 +212,14 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _playerState = MutableStateFlow(PlayerUiState())
   val playerState: StateFlow<PlayerUiState> = _playerState.asStateFlow()
+
+  private val _heatmap = MutableStateFlow<Heatmap?>(null)
+  val heatmap: StateFlow<Heatmap?> = _heatmap.asStateFlow()
+  private var heatmapVideoId: String? = null
+
+  private val _videoMode = MutableStateFlow<VideoModeState?>(null)
+  val videoMode: StateFlow<VideoModeState?> = _videoMode.asStateFlow()
+  private var videoResolveJob: Job? = null
 
   private var controllerFuture: ListenableFuture<MediaController>? = null
   private var mediaController: MediaController? = null
@@ -810,6 +832,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       hasPrevious = hasPreviousTrack(),
     )
     loadLyricsFor(track)
+    loadHeatmapFor(track)
     _ratingState.value = SongRating.NONE
     viewModelScope.launch {
       repository.songRating(track.videoId).onSuccess { rating ->
@@ -868,6 +891,54 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
           repository.postNotice(err.message ?: "Gagal mengambil stream audio.")
         }
     }
+  }
+
+  private fun loadHeatmapFor(track: Track) {
+    if (heatmapVideoId == track.videoId) return
+    heatmapVideoId = track.videoId
+    _heatmap.value = null
+    viewModelScope.launch {
+      val result = HeatmapClient.fetch(track.videoId)
+      if (heatmapVideoId == track.videoId) {
+        val durSecs = track.durationSecs?.toFloat() ?: 0f
+        _heatmap.value = if (result != null && (durSecs <= 0f || result.fits(durSecs))) result else null
+      }
+    }
+  }
+
+  /** Opens full-screen video mode for the active song (resolve first, then pause audio). */
+  fun openVideoMode() {
+    val track = activeTrack ?: return
+    if (_videoMode.value != null) return
+    videoResolveJob?.cancel()
+    val startPos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
+    repository.postNotice("Menyiapkan video…")
+    videoResolveJob = viewModelScope.launch {
+      val resolved: ResolvedVideo? = withContext(Dispatchers.IO) { VideoResolver.resolve(track.videoId) }
+      if (resolved == null) {
+        repository.postNotice("Video tidak tersedia untuk lagu ini. Tetap memutar audio.")
+        return@launch
+      }
+      if (activeTrack?.videoId != track.videoId) return@launch
+      mediaController?.pause()
+      _videoMode.value = VideoModeState(
+        videoId = track.videoId,
+        title = track.title,
+        artist = track.artist,
+        url = resolved.url,
+        userAgent = resolved.userAgent,
+        mimeType = resolved.mimeType,
+        startPositionMs = startPos,
+      )
+    }
+  }
+
+  /** Closes video mode and resumes audio playback at the video's position. */
+  fun closeVideoMode(positionMs: Long) {
+    _videoMode.value = null
+    val safePos = positionMs.coerceAtLeast(0L)
+    mediaController?.seekTo(safePos)
+    mediaController?.play()
   }
 
   private fun startMedia3Playback(

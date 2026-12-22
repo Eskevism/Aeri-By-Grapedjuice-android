@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
@@ -74,6 +76,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.Heatmap
 import com.example.playback.AudioFxStore
 import com.example.ui.LyricsUiState
 import com.example.ui.PlayerUiState
@@ -123,6 +129,8 @@ fun NowPlayingSheet(
   isDownloaded: Boolean,
   isDownloading: Boolean,
   onDownloadToggle: () -> Unit,
+  heatmap: Heatmap? = null,
+  onOpenVideo: () -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val spectrum by AudioFxStore.spectrum.collectAsStateWithLifecycle()
@@ -209,6 +217,15 @@ fun NowPlayingSheet(
           }
 
           Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+              onClick = onOpenVideo,
+              modifier = Modifier.testTag("now_playing_video_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.SmartDisplay,
+                contentDescription = "Putar video",
+              )
+            }
             IconButton(
               onClick = onOpenRelated,
               modifier = Modifier.testTag("now_playing_related_button"),
@@ -381,6 +398,41 @@ fun NowPlayingSheet(
         }
 
         Spacer(Modifier.height(6.dp))
+
+        // "Most replayed" graph (port heatmap.rs): drawn behind the seek bar
+        heatmap?.let { hm ->
+          val barColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+          val peakColor = MaterialTheme.colorScheme.primary
+          Canvas(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(26.dp)
+              .padding(horizontal = 4.dp)
+              .testTag("now_playing_heatmap"),
+          ) {
+            val bars = 100
+            val step = size.width / bars
+            for (i in 0 until bars) {
+              val t = i / (bars - 1f)
+              val h = (hm.at(t) * size.height).coerceAtLeast(1f)
+              drawRoundRect(
+                color = barColor,
+                topLeft = Offset(i * step, size.height - h),
+                size = Size(step * 0.65f, h),
+                cornerRadius = CornerRadius(2f, 2f),
+              )
+            }
+            hm.peak?.let { peak ->
+              val x = (peak * size.width).coerceIn(0f, size.width)
+              drawRoundRect(
+                color = peakColor,
+                topLeft = Offset(x - 1.5f, 0f),
+                size = Size(3f, size.height),
+                cornerRadius = CornerRadius(1.5f, 1.5f),
+              )
+            }
+          }
+        }
 
         // Smooth Seek Bar Slider
         Slider(

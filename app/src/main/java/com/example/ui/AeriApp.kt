@@ -77,6 +77,7 @@ import com.example.ui.screens.QueueSheet
 import com.example.ui.screens.RelatedSheet
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.VideoPlayerScreen
 import kotlinx.coroutines.delay
 
 private enum class AeriTab(
@@ -112,6 +113,8 @@ fun AeriApp(viewModel: AeriViewModel) {
   val lastNotice by viewModel.lastNotice.collectAsStateWithLifecycle()
   val hasSavedSession by viewModel.hasSavedSession.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+  val heatmap by viewModel.heatmap.collectAsStateWithLifecycle()
+  val videoMode by viewModel.videoMode.collectAsStateWithLifecycle()
 
   var selectedTab by remember { mutableStateOf(AeriTab.Home) }
   var showLoginWebView by remember { mutableStateOf(false) }
@@ -545,6 +548,24 @@ fun AeriApp(viewModel: AeriViewModel) {
           }
         }
       },
+      heatmap = heatmap,
+      onOpenVideo = {
+        showNowPlaying = false
+        viewModel.openVideoMode()
+      },
+    )
+  }
+
+  videoMode?.let { req ->
+    VideoPlayerScreen(
+      videoId = req.videoId,
+      title = req.title,
+      artist = req.artist,
+      url = req.url,
+      userAgent = req.userAgent,
+      mimeType = req.mimeType,
+      startPositionMs = req.startPositionMs,
+      onClose = { pos -> viewModel.closeVideoMode(pos) },
     )
   }
 

@@ -63,6 +63,11 @@ dari source code upstream:
   - `AeriViewModel` memanggil hook saat play dimulai, tiap tick progres, dan saat play berakhir.
   - `SettingsScreen` mendapat kartu "Scrobble" untuk menghubungkan/memutuskan ListenBrainz (token + server opsional) dan Last.fm (API key/secret + alur izin browser + tombol Selesaikan).
 
+- **2026-12-22 — Pemutaran video & grafik "Most replayed" (heatmap)**
+  - Menambahkan `app/.../playback/VideoResolver.kt` (InnerTube iOS/Android, pilih stream MP4 muxed progresif hingga 720p) dan layar `VideoPlayerScreen.kt` (ExoPlayer + `PlayerView` full-screen, kontrol, layar tetap menyala, lanjut dari posisi audio dan kembali ke audio di posisi video saat ditutup).
+  - Tombol video di Now Playing memanggil `AeriViewModel.openVideoMode()`; audio dijeda, video diputar dari posisi lagu, lalu saat ditutup audio dilanjutkan di posisi video.
+  - Menambahkan `HeatmapClient.kt` (port `heatmap.rs`: youtube.com WEB `next`, `fallingFit` pool-adjacent-violators, blur, peak, interpolasi monotone cubic Fritsch–Carlson) dan menampilkannya di atas seek bar Now Playing.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

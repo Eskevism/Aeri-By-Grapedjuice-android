@@ -34,6 +34,10 @@ dari source code upstream:
   - Android: `CoreRepository` + `AeriViewModel` tersambung ke riwayat, rating, lagu terkait, playlist offline, link parser, dan shuffle; `AudioFxStore` + `AeriAudioProcessor` (Media3) mendapat limiter look-ahead, Freeverb, dan analyzer spektrum 24-band; `PlaybackService` menerapkan kecepatan/pitch via `PlaybackParameters`.
   - Compose UI: tombol like/dislike dan tombol lagu terkait + `RelatedSheet` + visualizer spektrum di Now Playing; seksi Riwayat Pemutaran dan Playlist Tersimpan (Offline) di tab Koleksi; kartu Kecepatan, Nada & Reverb di layar Equalizer; intent-filter `VIEW` untuk membuka tautan musik langsung di Aeri.
   - Membersihkan warning `unexpected_cfgs` (`local-files`) lewat konfigurasi `[lints.rust]` di `ytm-core/Cargo.toml`.
+- **2026-12-22 — Port penuh mesin DSP audio (`src/audio/` upstream)**
+  - Menambahkan modul Rust `ytm-core/src/audio/eq.rs` (equalizer 10-band: peaking biquad RBJ, fitting least-squares Välimäki/Liski, `headroom_db`, glide state machine) dan `ytm-core/src/audio/stereo.rs` (crossfeed Bauer/libbs2b, mono, balance constant-power) yang diport langsung dari upstream.
+  - Menulis ulang `AeriAudioProcessor.kt` menjadi port 1:1 `eq.rs` (fitted gains, headroom, pre-gain ramp per blok, bypass flat), `stereo.rs` (glide 20 ms, ganti crossfeed menunggu mix turun, idle bypass), `limiter.rs` (look-ahead 2 ms, peak deque monotonik, `boost()`, ceiling 0.891), `reverb.rs` (Freeverb spread 23, mono frame), dan `spectrum.rs` (24 band, jendela 1024 frame).
+  - Limiter kini selalu aktif seperti upstream; sakelar `noClip` hanya mengatur headroom EQ.
 
 ## Kepatuhan Lisensi
 

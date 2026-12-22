@@ -75,6 +75,54 @@ pub async fn add_videos(
     Ok(())
 }
 
+/// Remove songs from a playlist by video id.
+pub async fn remove_videos(
+    api: &Api,
+    playlist_id: &str,
+    video_ids: &[String],
+) -> anyhow::Result<()> {
+    let actions: Vec<Value> = video_ids
+        .iter()
+        .map(|v| {
+            json!({
+                "action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID",
+                "removedVideoId": v,
+            })
+        })
+        .collect();
+    write(
+        api,
+        "browse/edit_playlist",
+        json!({ "playlistId": bare_id(playlist_id), "actions": actions }),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Rename and re-describe a playlist; `privacy` may be e.g. `PRIVATE`, `UNLISTED`, `PUBLIC`.
+pub async fn edit(
+    api: &Api,
+    playlist_id: &str,
+    title: &str,
+    description: &str,
+    privacy: Option<&str>,
+) -> anyhow::Result<()> {
+    let mut actions = vec![
+        json!({ "action": "ACTION_SET_PLAYLIST_NAME", "playlistName": clean_title(title) }),
+        json!({ "action": "ACTION_SET_PLAYLIST_DESCRIPTION", "playlistDescription": description }),
+    ];
+    if let Some(privacy) = privacy {
+        actions.push(json!({ "action": "ACTION_SET_PLAYLIST_PRIVACY", "playlistPrivacy": privacy }));
+    }
+    write(
+        api,
+        "browse/edit_playlist",
+        json!({ "playlistId": bare_id(playlist_id), "actions": actions }),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Delete a playlist owned by the signed-in account.
 pub async fn delete(api: &Api, playlist_id: &str) -> anyhow::Result<()> {
     write(

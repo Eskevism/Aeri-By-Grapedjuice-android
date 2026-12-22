@@ -321,6 +321,8 @@ class CoreHandle(
   fun relatedShelves(videoId: String): List<Shelf> = error("UniFFI stub")
   fun createPlaylist(title: String, videoIds: List<String>): String = error("UniFFI stub")
   fun addToPlaylist(playlistId: String, videoIds: List<String>, skipDuplicates: Boolean): Unit = error("UniFFI stub")
+  fun removeFromPlaylist(playlistId: String, videoIds: List<String>): Unit = error("UniFFI stub")
+  fun editPlaylist(playlistId: String, title: String, description: String, privacy: String?): Unit = error("UniFFI stub")
   fun deletePlaylist(playlistId: String): Unit = error("UniFFI stub")
   fun offlinePlaylists(): List<CollectionDetail> = error("UniFFI stub")
   fun removeOfflinePlaylist(id: String): Unit = error("UniFFI stub")

@@ -419,6 +419,24 @@ class CoreRepository(context: Context) : EventListener {
       .recoverCatching { throw friendlyError(it) }
   }
 
+  suspend fun removeFromPlaylist(playlistId: String, videoIds: List<String>): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.removeFromPlaylist(playlistId, videoIds) }
+        .recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun editPlaylist(
+    playlistId: String,
+    title: String,
+    description: String,
+    privacy: String? = null,
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.editPlaylist(playlistId, title, description, privacy) }
+      .recoverCatching { throw friendlyError(it) }
+  }
+
   suspend fun deletePlaylist(playlistId: String): Result<Unit> = withContext(Dispatchers.IO) {
     val core = handle ?: return@withContext Result.failure(unavailableCoreError())
     runCatching { core.deletePlaylist(playlistId) }.recoverCatching { throw friendlyError(it) }

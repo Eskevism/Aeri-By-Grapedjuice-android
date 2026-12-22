@@ -862,6 +862,44 @@ impl CoreHandle {
         })
     }
 
+    /// Removes songs from one of the account's playlists.
+    pub fn remove_from_playlist(
+        &self,
+        playlist_id: String,
+        video_ids: Vec<String>,
+    ) -> Result<(), CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(crate::playlists::remove_videos(
+                    &self.backend.api,
+                    &playlist_id,
+                    &video_ids,
+                ))
+                .map_err(map_err)
+        })
+    }
+
+    /// Renames and re-describes one of the account's playlists.
+    pub fn edit_playlist(
+        &self,
+        playlist_id: String,
+        title: String,
+        description: String,
+        privacy: Option<String>,
+    ) -> Result<(), CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(crate::playlists::edit(
+                    &self.backend.api,
+                    &playlist_id,
+                    &title,
+                    &description,
+                    privacy.as_deref(),
+                ))
+                .map_err(map_err)
+        })
+    }
+
     /// Deletes one of the account's playlists.
     pub fn delete_playlist(&self, playlist_id: String) -> Result<(), CoreError> {
         catch(|| {

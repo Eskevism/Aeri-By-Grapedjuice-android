@@ -1740,6 +1740,39 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun removeFromPlaylist(playlist: CollectionDetail, videoId: String) {
+    viewModelScope.launch {
+      repository.removeFromPlaylist(playlist.id, listOf(videoId))
+        .onSuccess {
+          repository.postNotice("Lagu dihapus dari playlist.")
+          openCollection(playlist.id, playlist.title)
+          loadLibrary(force = true)
+        }
+        .onFailure { err ->
+          repository.postNotice("Gagal menghapus lagu: ${err.message ?: "kesalahan tidak diketahui"}")
+        }
+    }
+  }
+
+  fun editPlaylist(playlist: CollectionDetail, title: String, description: String) {
+    val name = title.trim()
+    if (name.isEmpty()) {
+      repository.postNotice("Nama playlist tidak boleh kosong.")
+      return
+    }
+    viewModelScope.launch {
+      repository.editPlaylist(playlist.id, name, description.trim())
+        .onSuccess {
+          repository.postNotice("Playlist diperbarui.")
+          openCollection(playlist.id, name)
+          loadLibrary(force = true)
+        }
+        .onFailure { err ->
+          repository.postNotice("Gagal mengubah playlist: ${err.message ?: "kesalahan tidak diketahui"}")
+        }
+    }
+  }
+
   fun deletePlaylist(playlist: CollectionDetail) {
     viewModelScope.launch {
       repository.deletePlaylist(playlist.id)

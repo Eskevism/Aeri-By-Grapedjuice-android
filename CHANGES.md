@@ -91,6 +91,10 @@ dari source code upstream:
   - FFI `CoreHandle` mendapat `createPlaylist`, `addToPlaylist`, `deletePlaylist` (stub UniFFI ikut disinkronkan); `CoreRepository` dan `AeriViewModel` (`createPlaylist`, `addToPlaylist`, `deletePlaylist`) memakainya.
   - Now Playing mendapat tombol "Simpan ke playlist" dengan dialog: buat playlist baru dari lagu aktif atau tambahkan ke playlist yang ada; halaman detail playlist mendapat tombol "Hapus Playlist".
 
+- **2026-12-22 — Edit playlist & hapus lagu dari playlist**
+  - `playlists.rs` mendapat `remove_videos` (`ACTION_REMOVE_VIDEO_BY_VIDEO_ID`) dan `edit` (`ACTION_SET_PLAYLIST_NAME`/`DESCRIPTION`/`PRIVACY`); FFI, stub, `CoreRepository`, dan `AeriViewModel` (`removeFromPlaylist`, `editPlaylist`) diperluas.
+  - Halaman detail playlist milik pengguna kini punya tombol "Edit Playlist" (dialog nama + deskripsi), tombol hapus per lagu, dan tombol "Hapus Playlist" (hanya untuk playlist berawalan `VL`).
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

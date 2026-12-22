@@ -369,6 +369,8 @@ fun AeriApp(viewModel: AeriViewModel) {
                   onDownloadPlaylist = { detail -> viewModel.downloadPlaylist(detail.tracks) },
                   onExportPlaylist = { detail, asCsv -> viewModel.exportPlaylist(detail, asCsv) },
                   onDeletePlaylist = { detail -> viewModel.deletePlaylist(detail) },
+                  onEditPlaylist = { detail, title, desc -> viewModel.editPlaylist(detail, title, desc) },
+                  onRemoveTrack = { detail, track -> viewModel.removeFromPlaylist(detail, track.videoId) },
                   onTrackClick = { track, list -> viewModel.playTrack(track, list) },
                   onArtistClick = { artistId, artistName ->
                     viewModel.closeCollection()

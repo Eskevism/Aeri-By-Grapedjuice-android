@@ -19,7 +19,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
@@ -31,8 +33,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -56,6 +64,8 @@ fun CollectionDetailScreen(
   onDownloadPlaylist: (CollectionDetail) -> Unit,
   onExportPlaylist: (CollectionDetail, Boolean) -> Unit,
   onDeletePlaylist: (CollectionDetail) -> Unit = {},
+  onEditPlaylist: (CollectionDetail, String, String) -> Unit = { _, _, _ -> },
+  onRemoveTrack: (CollectionDetail, Track) -> Unit = { _, _ -> },
   onTrackClick: (Track, List<Track>) -> Unit,
   onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
@@ -289,19 +299,73 @@ fun CollectionDetailScreen(
               }
             }
             if (detail.kind == CollectionKind.PLAYLIST && detail.id.startsWith("VL")) {
+              val owned = true
+              var showEdit by remember(detail.id) { mutableStateOf(false) }
+              var editTitle by remember(detail.id, detail.title) { mutableStateOf(detail.title) }
+              var editDesc by remember(detail.id, detail.description) { mutableStateOf(detail.description ?: "") }
               Spacer(Modifier.height(8.dp))
-              OutlinedButton(
-                onClick = { onDeletePlaylist(detail) },
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(40.dp)
-                  .testTag("collection_delete_playlist_button"),
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Text(
-                  "Hapus Playlist",
-                  style = MaterialTheme.typography.labelMedium,
+                OutlinedButton(
+                  onClick = { showEdit = true },
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .testTag("collection_edit_playlist_button"),
+                ) {
+                  Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text("Edit Playlist", style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                  onClick = { onDeletePlaylist(detail) },
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .testTag("collection_delete_playlist_button"),
+                ) {
+                  Text("Hapus Playlist", style = MaterialTheme.typography.labelMedium)
+                }
+              }
+              if (showEdit) {
+                AlertDialog(
+                  onDismissRequest = { showEdit = false },
+                  title = { Text("Edit Playlist") },
+                  text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                      OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        label = { Text("Nama playlist") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("edit_playlist_title_field"),
+                      )
+                      OutlinedTextField(
+                        value = editDesc,
+                        onValueChange = { editDesc = it },
+                        label = { Text("Deskripsi") },
+                        modifier = Modifier.fillMaxWidth().testTag("edit_playlist_desc_field"),
+                      )
+                    }
+                  },
+                  confirmButton = {
+                    TextButton(
+                      onClick = {
+                        onEditPlaylist(detail, editTitle, editDesc)
+                        showEdit = false
+                      },
+                      enabled = editTitle.isNotBlank(),
+                      modifier = Modifier.testTag("edit_playlist_save_button"),
+                    ) { Text("Simpan") }
+                  },
+                  dismissButton = {
+                    TextButton(onClick = { showEdit = false }) { Text("Batal") }
+                  },
                 )
               }
+              if (owned) Unit
             }
           }
         }
@@ -345,6 +409,19 @@ fun CollectionDetailScreen(
                 onArtistClick = onArtistClick,
                 modifier = Modifier.weight(1f),
               )
+              if (detail.kind == CollectionKind.PLAYLIST && detail.id.startsWith("VL")) {
+                IconButton(
+                  onClick = { onRemoveTrack(detail, track) },
+                  modifier = Modifier.testTag("collection_remove_track_${track.videoId}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = "Hapus lagu dari playlist",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
             }
           }
         }

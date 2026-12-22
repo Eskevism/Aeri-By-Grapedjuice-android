@@ -98,6 +98,10 @@ dari source code upstream:
 - **2026-12-22 — Mode karaoke lirik**
   - Di `LyricsPanel`, baris lirik aktif yang tersinkron kini menyorot kata per kata mengikuti posisi pemutaran (kata yang sudah lewat berwarna aksen, kata saat ini tebal, sisanya redup) dengan tombol "Karaoke: Aktif/Mati".
 
+- **2026-12-22 — Timer tidur**
+  - `AeriViewModel`: `sleepTimerEndsAt` + `setSleepTimer(minutes)`; tiap tick pemutaran memeriksa timer dan menjeda otomatis saat habis sambil memberi notifikasi.
+  - Kartu "Timer Tidur" di Pengaturan dengan pilihan 15m/30m/45m/1j dan tombol batalkan.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

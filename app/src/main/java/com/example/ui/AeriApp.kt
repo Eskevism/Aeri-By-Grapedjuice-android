@@ -117,6 +117,7 @@ fun AeriApp(viewModel: AeriViewModel) {
   val videoMode by viewModel.videoMode.collectAsStateWithLifecycle()
   val jamState by viewModel.jamState.collectAsStateWithLifecycle()
   val abLoop by viewModel.abLoop.collectAsStateWithLifecycle()
+  val sleepTimerEndsAt by viewModel.sleepTimerEndsAt.collectAsStateWithLifecycle()
 
   var selectedTab by remember { mutableStateOf(AeriTab.Home) }
   var showLoginWebView by remember { mutableStateOf(false) }
@@ -228,6 +229,8 @@ fun AeriApp(viewModel: AeriViewModel) {
               SettingsScreen(
                 coreState = coreState,
                 hasSavedSession = hasSavedSession,
+                sleepTimerEndsAt = sleepTimerEndsAt,
+                onSetSleepTimer = { minutes -> viewModel.setSleepTimer(minutes) },
                 jamState = jamState,
                 onBack = { showSettings = false },
                 onOpenAudioFx = { showAudioFxScreen = true },

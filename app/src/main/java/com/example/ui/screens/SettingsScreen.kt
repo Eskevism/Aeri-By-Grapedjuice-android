@@ -43,6 +43,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,6 +84,8 @@ private fun formatBytes(bytes: Long): String {
 fun SettingsScreen(
   coreState: CoreState,
   hasSavedSession: Boolean,
+  sleepTimerEndsAt: Long? = null,
+  onSetSleepTimer: (Int) -> Unit = {},
   jamState: JamUiState = JamUiState(),
   onBack: () -> Unit,
   onOpenAudioFx: () -> Unit,
@@ -306,6 +309,56 @@ fun SettingsScreen(
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          }
+        }
+      }
+
+      // Sleep timer
+      item(key = "settings_sleep_timer") {
+        Card(
+          shape = RoundedCornerShape(20.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth().testTag("settings_sleep_timer_card"),
+        ) {
+          Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+              text = "Timer Tidur",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = if (sleepTimerEndsAt != null) {
+                val left = ((sleepTimerEndsAt - System.currentTimeMillis()) / 60000L).coerceAtLeast(0L)
+                "Pemutaran akan dijeda dalam ±${left + 1} menit."
+              } else {
+                "Jeda pemutaran otomatis setelah waktu tertentu."
+              },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              listOf(15 to "15m", 30 to "30m", 45 to "45m", 60 to "1j").forEach { (mins, label) ->
+                Surface(
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  TextButton(
+                    onClick = { onSetSleepTimer(mins) },
+                    modifier = Modifier.testTag("sleep_timer_$mins"),
+                  ) { Text(label, style = MaterialTheme.typography.labelMedium) }
+                }
+              }
+            }
+            if (sleepTimerEndsAt != null) {
+              TextButton(
+                onClick = { onSetSleepTimer(0) },
+                modifier = Modifier.testTag("sleep_timer_cancel"),
+              ) { Text("Batalkan Timer") }
+            }
           }
         }
       }

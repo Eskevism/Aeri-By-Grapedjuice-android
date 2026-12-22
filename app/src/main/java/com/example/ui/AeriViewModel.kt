@@ -253,6 +253,9 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private var jamLastTickMs: Long = 0L
   private var jamLastSignature: String = ""
 
+  private val _sleepTimerEndsAt = MutableStateFlow<Long?>(null)
+  val sleepTimerEndsAt: StateFlow<Long?> = _sleepTimerEndsAt.asStateFlow()
+
   private val _abLoop = MutableStateFlow<AbLoopState?>(null)
   val abLoop: StateFlow<AbLoopState?> = _abLoop.asStateFlow()
   private var abLoopSoughtMs: Long = 0L
@@ -420,6 +423,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     if (progressJob?.isActive == true) return
     progressJob = viewModelScope.launch {
       while (isActive) {
+        checkSleepTimer()
         val ctrl = mediaController ?: break
         val pos = ctrl.currentPosition.coerceAtLeast(0L)
         val dur = resolvedDurationMs(ctrl)
@@ -1287,7 +1291,8 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   // ---------- A-B repeat (port ui/ab_loop.rs) ----------
 
-  fun setAbLoopStart() {
+  fun setAbLoopStart(): Unit {
+    checkSleepTimer()
     val track = activeTrack ?: return
     if (_jamState.value.active && !_jamState.value.isHost) return
     val at = (mediaController?.currentPosition ?: _playerState.value.positionMs).coerceAtLeast(0L)
@@ -1790,6 +1795,28 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun openOfflinePlaylist(detail: CollectionDetail) {
     collectionJob?.cancel()
     _collectionState.value = CollectionDetailState.Success(detail)
+  }
+
+  // ---------- Sleep timer ----------
+
+  fun setSleepTimer(minutes: Int) {
+    if (minutes <= 0) {
+      _sleepTimerEndsAt.value = null
+      return
+    }
+    _sleepTimerEndsAt.value = System.currentTimeMillis() + minutes * 60_000L
+  }
+
+  private fun checkSleepTimer() {
+    val endsAt = _sleepTimerEndsAt.value ?: return
+    if (System.currentTimeMillis() >= endsAt) {
+      _sleepTimerEndsAt.value = null
+      val ctrl = mediaController
+      if (ctrl != null && ctrl.isPlaying) {
+        ctrl.pause()
+        repository.postNotice("Timer tidur selesai. Pemutaran dijeda.")
+      }
+    }
   }
 
   fun removeOfflinePlaylist(id: String) {

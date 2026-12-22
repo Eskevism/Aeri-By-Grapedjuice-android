@@ -68,6 +68,8 @@ import com.example.ui.screens.ArtistScreen
 import com.example.ui.screens.AudioFxScreen
 import com.example.ui.screens.AudioFxSheet
 import com.example.ui.screens.CollectionDetailScreen
+import com.example.ui.screens.CommandPaletteDialog
+import com.example.ui.screens.PaletteEntry
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -128,6 +130,7 @@ fun AeriApp(viewModel: AeriViewModel) {
   var showQueueSheet by remember { mutableStateOf(false) }
   var showRelatedSheet by remember { mutableStateOf(false) }
   var showSplash by remember { mutableStateOf(true) }
+  var showPalette by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
   val snackbarHostState = remember { SnackbarHostState() }
 
@@ -278,6 +281,16 @@ fun AeriApp(viewModel: AeriViewModel) {
                   }
                 },
                 actions = {
+                  IconButton(
+                    onClick = { showPalette = true },
+                    modifier = Modifier.testTag("palette_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Search,
+                      contentDescription = "Perintah cepat",
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
                   IconButton(
                     onClick = { showSettings = true },
                     modifier = Modifier.testTag("settings_button"),
@@ -518,6 +531,40 @@ fun AeriApp(viewModel: AeriViewModel) {
         }
       }
     }
+  }
+
+  if (showPalette) {
+    val paletteEntries = buildList {
+      AeriTab.entries.forEach { tab ->
+        add(PaletteEntry("page_${tab.name}", "Halaman", tab.label, tab.testTag) {
+          if (collectionState !is CollectionDetailState.Closed) viewModel.closeCollection()
+          if (artistState !is ArtistDetailState.Closed) viewModel.closeArtist()
+          selectedTab = tab
+        })
+      }
+      add(PaletteEntry("page_settings", "Halaman", "Pengaturan") { showSettings = true })
+      add(PaletteEntry("page_audiofx", "Halaman", "Equalizer & Stereo") { showAudioFxScreen = true })
+      add(PaletteEntry("act_playpause", "Aksi", if (playerState.isPlaying) "Jeda" else "Putar") { viewModel.togglePlayPause() })
+      add(PaletteEntry("act_next", "Aksi", "Lagu berikutnya") { viewModel.playNext() })
+      add(PaletteEntry("act_prev", "Aksi", "Lagu sebelumnya") { viewModel.playPrevious() })
+      add(PaletteEntry("act_shuffle", "Aksi", "Acak antrean") { viewModel.toggleShuffle() })
+      add(PaletteEntry("act_repeat", "Aksi", "Ulangi mode") { viewModel.cycleRepeatMode() })
+      add(PaletteEntry("act_nowplaying", "Aksi", "Pemutar sekarang") { showNowPlaying = true })
+      add(PaletteEntry("act_video", "Aksi", "Putar video") { showNowPlaying = false; viewModel.openVideoMode() })
+      add(PaletteEntry("act_queue", "Aksi", "Antrean putar") { showQueueSheet = true })
+      if (hasSavedSession) {
+        val lists = (libraryState as? LibraryUiState.Success)?.page?.playlists ?: emptyList()
+        lists.forEachIndexed { i, card ->
+          val target = card.target
+          if (target != null) {
+            add(PaletteEntry("pl_${i}_${card.title}", "Playlist", card.title, card.subtitle) {
+              viewModel.playCard(card)
+            })
+          }
+        }
+      }
+    }
+    CommandPaletteDialog(entries = paletteEntries, onDismiss = { showPalette = false })
   }
 
   if (showNowPlaying) {

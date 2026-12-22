@@ -53,6 +53,11 @@ dari source code upstream:
   - Menambahkan `ytm-core/src/playlist_export.rs` (port upstream): baris metadata urut asli (`position`, `title`, `artists`, `album`, `durationSeconds`, `videoId`, `url`), JSON camelCase, CSV dengan BOM UTF-8 + CRLF + proteksi sel mirip formula (`'`).
   - UniFFI: `export_playlist_json`, `export_playlist_csv`; Android: tombol "Ekspor CSV" dan "Ekspor JSON" di halaman koleksi yang membuka share sheet sistem.
 
+- **2026-12-22 — Tampilan & font kustom (`ThemeStore`)**
+  - Menambahkan `ThemeStore.kt` (SharedPreferences `aeri_theme`): 8 preset warna aksen (default Aeri Coral `#FF4E45`), mode tema Ikuti Sistem / Gelap / Terang, pilihan font (Sistem, Poppins, Bebas Neue, Serif, Monospace), skala teks 85–125%, dan radius sudut UI 4–28 dp.
+  - Menambahkan font open-source Poppins (Regular/Medium/SemiBold/Bold) dan Bebas Neue ke `res/font/`; `Type.kt`/`Theme.kt` kini membangun skema warna dari aksen pilihan, tipografi dinamis, dan bentuk sudut dinamis.
+  - `SettingsScreen` mendapat kartu "Tampilan" untuk mengubah semua opsi di atas; `MainActivity` menginisialisasi `ThemeStore` dan `AudioFxStore`.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

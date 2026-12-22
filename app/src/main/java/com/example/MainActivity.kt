@@ -16,7 +16,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.AeriApp
 import com.example.ui.AeriViewModel
+import com.example.playback.AudioFxStore
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.ThemeStore
 
 class MainActivity : ComponentActivity() {
   private val pendingLink = mutableStateOf<String?>(null)
@@ -25,8 +27,10 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     pendingLink.value = intent?.dataString
     enableEdgeToEdge()
+    ThemeStore.init(applicationContext)
+    AudioFxStore.init(applicationContext)
     setContent {
-      MyApplicationTheme(darkTheme = true, dynamicColor = false) {
+      MyApplicationTheme() {
         val notificationPermissionLauncher = rememberLauncherForActivityResult(
           contract = ActivityResultContracts.RequestPermission(),
         ) { /* Media3 playback works with or without notification grant */ }

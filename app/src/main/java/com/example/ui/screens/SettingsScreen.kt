@@ -3,7 +3,11 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +53,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.CoreState
 import com.example.playback.AudioFxStore
+import com.example.ui.theme.ACCENT_PRESETS
+import com.example.ui.theme.FontChoice
+import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.ThemeStore
 
 @Composable
 fun SettingsScreen(
@@ -60,6 +70,7 @@ fun SettingsScreen(
 ) {
   BackHandler { onBack() }
   val fx by AudioFxStore.settings.collectAsStateWithLifecycle()
+  val theme by ThemeStore.settings.collectAsStateWithLifecycle()
 
   Column(
     modifier = Modifier
@@ -141,6 +152,133 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
+          }
+        }
+      }
+
+      // Appearance: accent colour, dark/light mode, font family, text scale, corner radius
+      item(key = "settings_appearance") {
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth().testTag("settings_appearance_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Text(
+              text = "Tampilan",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "Warna aksen",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier.horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              ACCENT_PRESETS.forEach { preset ->
+                val selected = theme.accentArgb == preset.argb
+                Box(
+                  modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color(preset.argb))
+                    .then(
+                      if (selected) {
+                        Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                      } else {
+                        Modifier
+                      },
+                    )
+                    .clickable { ThemeStore.setAccent(preset.argb) }
+                    .testTag("accent_${preset.label}"),
+                )
+              }
+            }
+            Text(
+              text = "Mode tema",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier.horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              ThemeMode.entries.forEach { mode ->
+                val selected = theme.mode == mode
+                Surface(
+                  color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.clickable { ThemeStore.setMode(mode) },
+                ) {
+                  Text(
+                    text = mode.label,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                  )
+                }
+              }
+            }
+            Text(
+              text = "Font",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier.horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              FontChoice.entries.forEach { font ->
+                val selected = theme.font == font
+                Surface(
+                  color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.clickable { ThemeStore.setFont(font) },
+                ) {
+                  Text(
+                    text = font.label,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                  )
+                }
+              }
+            }
+            Text(
+              text = "Ukuran teks: ${(theme.fontScale * 100).toInt()}%",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+              value = theme.fontScale,
+              onValueChange = { ThemeStore.setFontScale(it) },
+              valueRange = 0.85f..1.25f,
+              steps = 7,
+            )
+            Text(
+              text = "Sudut sudut UI: ${theme.cornerDp} dp",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+              value = theme.cornerDp.toFloat(),
+              onValueChange = { ThemeStore.setCornerDp(it.toInt()) },
+              valueRange = 4f..28f,
+              steps = 11,
+            )
+            Text(
+              text = "Font Poppins & Bebas Neue (OFL) dibundel di aplikasi.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
         }
       }

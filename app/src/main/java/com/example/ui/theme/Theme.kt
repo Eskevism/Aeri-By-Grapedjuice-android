@@ -1,23 +1,23 @@
 package com.example.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private val AeriDarkColorScheme = darkColorScheme(
-  primary = CoralPrimary,
-  onPrimary = OnCoralPrimary,
-  primaryContainer = CoralPrimaryContainer,
-  onPrimaryContainer = OnCoralContainer,
+private fun darkScheme(accent: Color) = darkColorScheme(
+  primary = accent,
+  onPrimary = Color.White,
+  primaryContainer = lerp(ObsidianSurface, accent, 0.30f),
+  onPrimaryContainer = lerp(Color.White, accent, 0.20f),
   secondary = MistSecondary,
   secondaryContainer = MistSecondaryContainer,
   tertiary = AmberTertiary,
@@ -30,11 +30,11 @@ private val AeriDarkColorScheme = darkColorScheme(
   outline = ObsidianOutline,
 )
 
-private val AeriLightColorScheme = lightColorScheme(
-  primary = CoralPrimaryLight,
-  onPrimary = OnCoralPrimary,
-  primaryContainer = CoralContainerLight,
-  onPrimaryContainer = CoralPrimaryContainer,
+private fun lightScheme(accent: Color) = lightColorScheme(
+  primary = lerp(accent, Color.Black, 0.15f),
+  onPrimary = Color.White,
+  primaryContainer = lerp(LightSurface, accent, 0.20f),
+  onPrimaryContainer = lerp(TextPrimaryLight, accent, 0.55f),
   secondary = TextSecondaryLight,
   tertiary = AmberTertiary,
   background = LightBg,
@@ -46,32 +46,33 @@ private val AeriLightColorScheme = lightColorScheme(
   outline = LightOutline,
 )
 
-private val AeriShapes = Shapes(
-  small = RoundedCornerShape(10.dp),
-  medium = RoundedCornerShape(16.dp),
-  large = RoundedCornerShape(24.dp),
-)
-
 @Composable
 fun MyApplicationTheme(
   darkTheme: Boolean = isSystemInDarkTheme(),
-  // Default to Aeri's signature obsidian & coral palette rather than generic wallpaper hues
   dynamicColor: Boolean = false,
+  settings: ThemeSettings? = null,
   content: @Composable () -> Unit,
 ) {
-  val colorScheme = when {
-    dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-      val context = LocalContext.current
-      if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    }
-    darkTheme -> AeriDarkColorScheme
-    else -> AeriLightColorScheme
+  val stored by ThemeStore.settings.collectAsStateWithLifecycle()
+  val current = settings ?: stored
+  val dark = when (current.mode) {
+    ThemeMode.DARK -> true
+    ThemeMode.LIGHT -> false
+    ThemeMode.SYSTEM -> darkTheme
   }
+  val accent = Color(current.accentArgb)
+  val colorScheme = if (dark) darkScheme(accent) else lightScheme(accent)
+  val radius = current.cornerDp
+  val shapes = Shapes(
+    small = RoundedCornerShape((radius - 6).coerceAtLeast(4).dp),
+    medium = RoundedCornerShape(radius.dp),
+    large = RoundedCornerShape((radius + 8).dp),
+  )
 
   MaterialTheme(
     colorScheme = colorScheme,
-    typography = Typography,
-    shapes = AeriShapes,
+    typography = aeriTypography(current.font, current.fontScale),
+    shapes = shapes,
     content = content,
   )
 }

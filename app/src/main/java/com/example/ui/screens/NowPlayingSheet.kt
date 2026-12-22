@@ -80,6 +80,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +89,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.Heatmap
+import com.example.core.LyricsExtras
+import com.example.core.LyricsExtrasClient
 import com.example.playback.AudioFxStore
 import com.example.ui.LyricsUiState
 import com.example.ui.PlayerUiState
@@ -753,6 +756,20 @@ private fun LyricsPanel(
         val result = lyricsState.lyrics
         val synced = result.sync != LyricsSync.NONE
         val listState = rememberLazyListState()
+        val context = LocalContext.current
+        var showExtra by remember(lyricsState.videoId) { mutableStateOf(false) }
+        var extras by remember(lyricsState.videoId, result) { mutableStateOf<LyricsExtras?>(null) }
+        LaunchedEffect(showExtra, lyricsState.videoId, result) {
+          if (showExtra && extras == null) {
+            extras = LyricsExtrasClient.extras(
+              context = context,
+              cacheKey = lyricsState.videoId,
+              lines = result.lines.map { it.text },
+              target = LyricsExtrasClient.targetLanguage(),
+              translate = true,
+            )
+          }
+        }
         val activeIndex by remember(result, positionMs) {
           derivedStateOf {
             if (!synced) {
@@ -777,6 +794,14 @@ private fun LyricsPanel(
           verticalArrangement = Arrangement.spacedBy(14.dp),
           modifier = Modifier.fillMaxSize(),
         ) {
+          item(key = "lyrics_extra_toggle") {
+            TextButton(
+              onClick = { showExtra = !showExtra },
+              modifier = Modifier.testTag("lyrics_translate_toggle"),
+            ) {
+              Text(if (showExtra) "Sembunyikan Terjemahan" else "Terjemahkan Lirik")
+            }
+          }
           itemsIndexed(
             items = result.lines,
             key = { index, line -> "lyr_${index}_${line.startMs}" },
@@ -784,20 +809,10 @@ private fun LyricsPanel(
             val isActive = synced && index == activeIndex
             val isPast = synced && activeIndex >= 0 && index < activeIndex
             val displayText = if (line.instrumental) "♪ ♪ ♪" else line.text
+            val romanLine = if (showExtra) extras?.roman?.getOrNull(index) else null
+            val transLine = if (showExtra) extras?.trans?.getOrNull(index) else null
             if (displayText.isNotBlank()) {
-              Text(
-                text = displayText,
-                style = if (isActive) {
-                  MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                } else {
-                  MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium)
-                },
-                color = when {
-                  !synced -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
-                  isActive -> MaterialTheme.colorScheme.primary
-                  isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                  else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                },
+              Column(
                 modifier = Modifier
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(10.dp))
@@ -805,7 +820,36 @@ private fun LyricsPanel(
                     onSeekTo(line.startMs.toLong().coerceAtLeast(0L))
                   }
                   .padding(vertical = 4.dp, horizontal = 4.dp),
-              )
+              ) {
+                Text(
+                  text = displayText,
+                  style = if (isActive) {
+                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                  } else {
+                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium)
+                  },
+                  color = when {
+                    !synced -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                    isActive -> MaterialTheme.colorScheme.primary
+                    isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                  },
+                )
+                if (!romanLine.isNullOrBlank()) {
+                  Text(
+                    text = romanLine,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                  )
+                }
+                if (!transLine.isNullOrBlank() && transLine != displayText) {
+                  Text(
+                    text = transLine,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                  )
+                }
+              }
             }
           }
           item(key = "lyrics_footer") {

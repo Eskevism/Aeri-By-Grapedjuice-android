@@ -78,6 +78,10 @@ dari source code upstream:
   - `PlaybackService` membungkus `OkHttpDataSource` dengan `CacheDataSource` saat cache aktif; `app/build.gradle.kts` + `libs.versions.toml` menambah `media3-datasource-cache:1.5.1`.
   - Kartu "Cache Audio Streaming" di `SettingsScreen` untuk sakelar, pilihan kapasitas, ukuran terpakai, dan tombol bersihkan.
 
+- **2026-12-22 — Terjemahan & romanisasi lirik (`LyricsExtrasClient`)**
+  - Menambahkan `LyricsExtras.kt` (port `translate.rs`): Unison endpoint untuk terjemahan + romanisasi sekaligus, fallback Google Translate (`translate.googleapis.com` / `clients5.google.com`) dengan pemisah batch, cache hasil di `lyrics_extras/` (hash baris + target bahasa), dan target bahasa mengikuti locale perangkat (`in` → `id`).
+  - `LyricsPanel` di Now Playing mendapat tombol "Terjemahkan Lirik" (tampilkan/sembunyikan) yang menampilkan romanisasi dan terjemahan per baris lirik.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

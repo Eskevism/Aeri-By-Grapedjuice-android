@@ -1800,24 +1800,6 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   // ---------- Tag editor file offline ----------
 
-  private val _tagEditor = MutableStateFlow<OfflineTrack?>(null)
-  val tagEditor: StateFlow<OfflineTrack?> = _tagEditor.asStateFlow()
-  private val _tagEditorTags = MutableStateFlow(FileTags())
-  val tagEditorTags: StateFlow<FileTags> = _tagEditorTags.asStateFlow()
-
-  fun openTagEditor(track: OfflineTrack) {
-    _tagEditor.value = track
-    viewModelScope.launch {
-      repository.readFileTags(track.filePath)
-        .onSuccess { _tagEditorTags.value = it }
-        .onFailure { _tagEditorTags.value = FileTags() }
-    }
-  }
-
-  fun closeTagEditor() {
-    _tagEditor.value = null
-  }
-
   fun saveFileTags(track: OfflineTrack, tags: FileTags) {
     viewModelScope.launch {
       repository.writeFileTags(

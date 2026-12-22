@@ -347,6 +347,14 @@ pub struct TempoStages {
 
 /// A song saved for offline playback in the app's private `downloads/` folder.
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct FileTags {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub genre: Option<String>,
+    pub year: Option<String>,
+}
+
 pub struct OfflineTrack {
     pub track: Track,
     pub file_path: String,

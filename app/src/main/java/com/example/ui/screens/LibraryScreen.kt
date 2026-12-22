@@ -24,12 +24,14 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,10 +40,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.CoreState
 import com.example.ui.LibraryUiState
 import uniffi.ytm_core.Card
+import uniffi.ytm_core.FileTags
 import uniffi.ytm_core.CollectionDetail
 import uniffi.ytm_core.HistoryEntry
 import uniffi.ytm_core.LinkTarget
@@ -82,7 +90,15 @@ fun LibraryScreen(
   onOfflineTrackClick: (OfflineTrack) -> Unit,
   onRemoveOfflineTrack: (String) -> Unit,
   onClearOfflineTracks: () -> Unit,
+  onEditOfflineTrack: (OfflineTrack) -> Unit = {},
+  onSaveOfflineTags: (OfflineTrack, FileTags) -> Unit = { _, _ -> },
 ) {
+  var tagTarget by remember { mutableStateOf<OfflineTrack?>(null) }
+  var tagTitle by remember { mutableStateOf("") }
+  var tagArtist by remember { mutableStateOf("") }
+  var tagAlbum by remember { mutableStateOf("") }
+  var tagGenre by remember { mutableStateOf("") }
+  var tagYear by remember { mutableStateOf("") }
   LazyColumn(
     modifier = Modifier
       .fillMaxSize()
@@ -237,6 +253,25 @@ fun LibraryScreen(
               modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(12.dp))
+          }
+          IconButton(
+            onClick = {
+              onEditOfflineTrack(offline)
+              tagTarget = offline
+              val t = offline.track
+              tagTitle = t.title
+              tagArtist = t.artist
+              tagAlbum = t.album ?: ""
+              tagGenre = ""
+              tagYear = ""
+            },
+            modifier = Modifier.testTag("offline_track_edit_${offline.track.videoId}"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Edit,
+              contentDescription = "Edit tag file",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
           IconButton(
             onClick = { onRemoveOfflineTrack(offline.track.videoId) },
@@ -605,6 +640,49 @@ fun LibraryScreen(
         }
       }
     }
+  }
+
+  val target = tagTarget
+  if (target != null) {
+    AlertDialog(
+      onDismissRequest = { tagTarget = null },
+      title = { Text("Edit Tag File") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "ID3v2 untuk file audio offline. Kosongkan untuk menghapus.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          OutlinedTextField(value = tagTitle, onValueChange = { tagTitle = it }, label = { Text("Judul") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("tag_title_field"))
+          OutlinedTextField(value = tagArtist, onValueChange = { tagArtist = it }, label = { Text("Artis") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("tag_artist_field"))
+          OutlinedTextField(value = tagAlbum, onValueChange = { tagAlbum = it }, label = { Text("Album") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("tag_album_field"))
+          OutlinedTextField(value = tagGenre, onValueChange = { tagGenre = it }, label = { Text("Genre") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("tag_genre_field"))
+          OutlinedTextField(value = tagYear, onValueChange = { tagYear = it }, label = { Text("Tahun") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("tag_year_field"))
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onSaveOfflineTags(
+              target,
+              FileTags(
+                title = tagTitle.ifBlank { null },
+                artist = tagArtist.ifBlank { null },
+                album = tagAlbum.ifBlank { null },
+                genre = tagGenre.ifBlank { null },
+                year = tagYear.ifBlank { null },
+              ),
+            )
+            tagTarget = null
+          },
+          modifier = Modifier.testTag("tag_save_button"),
+        ) { Text("Simpan") }
+      },
+      dismissButton = {
+        TextButton(onClick = { tagTarget = null }) { Text("Batal") }
+      },
+    )
   }
 }
 

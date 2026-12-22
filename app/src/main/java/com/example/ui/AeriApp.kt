@@ -463,6 +463,8 @@ fun AeriApp(viewModel: AeriViewModel) {
                     },
                     onRemoveOfflineTrack = { id -> viewModel.removeDownload(id) },
                     onClearOfflineTracks = { viewModel.clearDownloads() },
+                    onEditOfflineTrack = { offline -> viewModel.openTagEditor(offline) },
+                    onSaveOfflineTags = { offline, tags -> viewModel.saveFileTags(offline, tags) },
                   )
                 }
               }

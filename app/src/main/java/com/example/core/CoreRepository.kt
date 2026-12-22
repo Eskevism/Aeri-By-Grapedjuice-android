@@ -22,6 +22,7 @@ import uniffi.ytm_core.CoreHandle
 import uniffi.ytm_core.CoreStatus
 import uniffi.ytm_core.EventListener
 import uniffi.ytm_core.ExplorePage
+import uniffi.ytm_core.FileTags
 import uniffi.ytm_core.HistoryEntry
 import uniffi.ytm_core.LibraryPage
 import uniffi.ytm_core.LyricsResult
@@ -416,6 +417,24 @@ class CoreRepository(context: Context) : EventListener {
   ): Result<Unit> = withContext(Dispatchers.IO) {
     val core = handle ?: return@withContext Result.failure(unavailableCoreError())
     runCatching { core.addToPlaylist(playlistId, videoIds, skipDuplicates) }
+      .recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun readFileTags(filePath: String): Result<FileTags> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.readFileTags(filePath) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun writeFileTags(
+    filePath: String,
+    title: String?,
+    artist: String?,
+    album: String?,
+    genre: String?,
+    year: String?,
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.writeFileTags(filePath, title, artist, album, genre, year) }
       .recoverCatching { throw friendlyError(it) }
   }
 

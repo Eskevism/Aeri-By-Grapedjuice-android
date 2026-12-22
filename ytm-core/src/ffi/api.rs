@@ -909,6 +909,44 @@ impl CoreHandle {
         })
     }
 
+    /// Reads the ID3v2 tags of a downloaded audio file.
+    pub fn read_file_tags(&self, file_path: String) -> Result<FileTags, CoreError> {
+        catch(|| {
+            let tags = crate::tags::read(std::path::Path::new(&file_path))
+                .map_err(|e| CoreError::Storage { detail: format!("{e:#}") })?;
+            Ok(FileTags {
+                title: tags.title,
+                artist: tags.artist,
+                album: tags.album,
+                genre: tags.genre,
+                year: tags.year,
+            })
+        })
+    }
+
+    /// Writes ID3v2.3 tags into a downloaded audio file.
+    pub fn write_file_tags(
+        &self,
+        file_path: String,
+        title: Option<String>,
+        artist: Option<String>,
+        album: Option<String>,
+        genre: Option<String>,
+        year: Option<String>,
+    ) -> Result<(), CoreError> {
+        catch(|| {
+            let tags = crate::tags::FileTags {
+                title,
+                artist,
+                album,
+                genre,
+                year,
+            };
+            crate::tags::write(std::path::Path::new(&file_path), &tags)
+                .map_err(|e| CoreError::Storage { detail: format!("{e:#}") })
+        })
+    }
+
     /// Lists songs saved for offline playback, newest first.
     pub fn offline_tracks(&self) -> Result<Vec<OfflineTrack>, CoreError> {
         catch(|| {

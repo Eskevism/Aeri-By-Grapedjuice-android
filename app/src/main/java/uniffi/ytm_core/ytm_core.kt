@@ -134,6 +134,14 @@ data class ExplorePage(
   var shelves: List<Shelf>,
 )
 
+data class FileTags(
+  var title: String? = null,
+  var artist: String? = null,
+  var album: String? = null,
+  var genre: String? = null,
+  var year: String? = null,
+)
+
 data class LibraryPage(
   var playlists: List<Card>,
   var albums: List<Card>,
@@ -321,6 +329,8 @@ class CoreHandle(
   fun relatedShelves(videoId: String): List<Shelf> = error("UniFFI stub")
   fun createPlaylist(title: String, videoIds: List<String>): String = error("UniFFI stub")
   fun addToPlaylist(playlistId: String, videoIds: List<String>, skipDuplicates: Boolean): Unit = error("UniFFI stub")
+  fun readFileTags(filePath: String): FileTags = error("UniFFI stub")
+  fun writeFileTags(filePath: String, title: String?, artist: String?, album: String?, genre: String?, year: String?): Unit = error("UniFFI stub")
   fun removeFromPlaylist(playlistId: String, videoIds: List<String>): Unit = error("UniFFI stub")
   fun editPlaylist(playlistId: String, title: String, description: String, privacy: String?): Unit = error("UniFFI stub")
   fun deletePlaylist(playlistId: String): Unit = error("UniFFI stub")

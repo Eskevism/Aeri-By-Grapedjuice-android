@@ -56,6 +56,7 @@ import uniffi.ytm_core.LibraryPage
 import uniffi.ytm_core.LinkTarget
 import uniffi.ytm_core.LyricsResult
 import uniffi.ytm_core.MoodItem
+import uniffi.ytm_core.FileTags
 import uniffi.ytm_core.OfflineTrack
 import uniffi.ytm_core.ParsedLink
 import uniffi.ytm_core.ResolvedAudio
@@ -1795,6 +1796,43 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun openOfflinePlaylist(detail: CollectionDetail) {
     collectionJob?.cancel()
     _collectionState.value = CollectionDetailState.Success(detail)
+  }
+
+  // ---------- Tag editor file offline ----------
+
+  private val _tagEditor = MutableStateFlow<OfflineTrack?>(null)
+  val tagEditor: StateFlow<OfflineTrack?> = _tagEditor.asStateFlow()
+  private val _tagEditorTags = MutableStateFlow(FileTags())
+  val tagEditorTags: StateFlow<FileTags> = _tagEditorTags.asStateFlow()
+
+  fun openTagEditor(track: OfflineTrack) {
+    _tagEditor.value = track
+    viewModelScope.launch {
+      repository.readFileTags(track.filePath)
+        .onSuccess { _tagEditorTags.value = it }
+        .onFailure { _tagEditorTags.value = FileTags() }
+    }
+  }
+
+  fun closeTagEditor() {
+    _tagEditor.value = null
+  }
+
+  fun saveFileTags(track: OfflineTrack, tags: FileTags) {
+    viewModelScope.launch {
+      repository.writeFileTags(
+        filePath = track.filePath,
+        title = tags.title,
+        artist = tags.artist,
+        album = tags.album,
+        genre = tags.genre,
+        year = tags.year,
+      ).onSuccess {
+        repository.postNotice("Tag file disimpan.")
+      }.onFailure { err ->
+        repository.postNotice("Gagal menyimpan tag: ${err.message ?: "kesalahan tidak diketahui"}")
+      }
+    }
   }
 
   // ---------- Sleep timer ----------

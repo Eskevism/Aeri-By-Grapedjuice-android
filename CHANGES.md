@@ -102,6 +102,11 @@ dari source code upstream:
   - `AeriViewModel`: `sleepTimerEndsAt` + `setSleepTimer(minutes)`; tiap tick pemutaran memeriksa timer dan menjeda otomatis saat habis sambil memberi notifikasi.
   - Kartu "Timer Tidur" di Pengaturan dengan pilihan 15m/30m/45m/1j dan tombol batalkan.
 
+- **2026-12-22 — Tag editor file offline (ID3v2)**
+  - Modul Rust baru `ytm-core/src/tags.rs` (tanpa dependensi): parse ID3v2.3/2.4 (encoding latin-1/UTF-16/UTF-8, extended header) dan tulis ulang tag ID3v2.3 (`TIT2`, `TPE1`, `TALB`, `TCON`, `TDRC`) sambil mempertahankan byte audio setelah tag lama.
+  - FFI `readFileTags`/`writeFileTags` + tipe `FileTags` (stub sinkron), `CoreRepository`, `AeriViewModel` (`openTagEditor`, `saveFileTags`).
+  - Daftar lagu offline di Library mendapat tombol edit per lagu dengan dialog Judul/Artis/Album/Genre/Tahun; menyimpan menulis tag ke file audio offline.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

@@ -15,6 +15,7 @@ pub mod offline_playlists;
 pub mod platform;
 pub mod playlist_export;
 pub mod playlists;
+pub mod tags;
 pub mod ratings;
 pub mod shuffle;
 

@@ -115,6 +115,7 @@ fun AeriApp(viewModel: AeriViewModel) {
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
   val heatmap by viewModel.heatmap.collectAsStateWithLifecycle()
   val videoMode by viewModel.videoMode.collectAsStateWithLifecycle()
+  val jamState by viewModel.jamState.collectAsStateWithLifecycle()
 
   var selectedTab by remember { mutableStateOf(AeriTab.Home) }
   var showLoginWebView by remember { mutableStateOf(false) }
@@ -226,6 +227,7 @@ fun AeriApp(viewModel: AeriViewModel) {
               SettingsScreen(
                 coreState = coreState,
                 hasSavedSession = hasSavedSession,
+                jamState = jamState,
                 onBack = { showSettings = false },
                 onOpenAudioFx = { showAudioFxScreen = true },
                 onSignInClick = {
@@ -234,6 +236,11 @@ fun AeriApp(viewModel: AeriViewModel) {
                 },
                 onLogoutClick = { viewModel.logout() },
                 onWarmSolverClick = { viewModel.warmSolver() },
+                onCreateJam = { viewModel.createJamRoom() },
+                onJoinJam = { code -> viewModel.joinJamRoom(code) },
+                onLeaveJam = { viewModel.leaveJam() },
+                onSetJamControl = { control, queue -> viewModel.setJamControl(control, queue) },
+                jamShareLink = { viewModel.jamShareLink() },
               )
             }
           }

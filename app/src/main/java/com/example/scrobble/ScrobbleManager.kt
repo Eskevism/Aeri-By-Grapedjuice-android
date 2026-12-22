@@ -411,9 +411,10 @@ object ScrobbleManager {
     if (!::prefs.isInitialized) return
     if (track == null || scrobbled) return
     if (lbToken.isNullOrBlank() && lfSessionKey.isNullOrBlank()) return
-    val knownDurMs = when {
-      durationMs > 0 -> durationMs
-      track.durationSecs != null && track.durationSecs!! > 0 -> track.durationSecs!! * 1000L
+    val durSecs: Long = track.durationSecs?.toLong() ?: 0L
+    val knownDurMs: Long = when {
+      durationMs > 0L -> durationMs
+      durSecs > 0L -> durSecs * 1000L
       else -> 0L
     }
     if (knownDurMs in 1 until MIN_TRACK_MS) return

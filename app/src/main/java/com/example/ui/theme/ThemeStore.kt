@@ -6,7 +6,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.isSp
+import androidx.compose.ui.unit.TextUnit
 import com.example.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -134,7 +134,7 @@ fun aeriTypography(choice: FontChoice, scale: Float): Typography {
   fun TextStyle.styled(): TextStyle = copy(
     fontFamily = family,
     fontSize = fontSize * scale,
-    lineHeight = if (lineHeight.isSp) lineHeight * scale else lineHeight,
+    lineHeight = if (lineHeight != TextUnit.Unspecified) lineHeight * scale else lineHeight,
   )
   val base = Typography()
   return Typography(

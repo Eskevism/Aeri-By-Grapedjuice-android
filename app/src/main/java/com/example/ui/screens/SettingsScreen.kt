@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +63,7 @@ import com.example.R
 import com.example.core.CoreState
 import com.example.playback.AudioFxStore
 import com.example.scrobble.ScrobbleManager
+import com.example.ui.JamUiState
 import com.example.ui.theme.ACCENT_PRESETS
 import com.example.ui.theme.FontChoice
 import com.example.ui.theme.ThemeMode
@@ -71,11 +73,17 @@ import com.example.ui.theme.ThemeStore
 fun SettingsScreen(
   coreState: CoreState,
   hasSavedSession: Boolean,
+  jamState: JamUiState = JamUiState(),
   onBack: () -> Unit,
   onOpenAudioFx: () -> Unit,
   onSignInClick: () -> Unit,
   onLogoutClick: () -> Unit,
   onWarmSolverClick: () -> Unit,
+  onCreateJam: () -> Unit = {},
+  onJoinJam: (String) -> Unit = {},
+  onLeaveJam: () -> Unit = {},
+  onSetJamControl: (Boolean, Boolean) -> Unit = { _, _ -> },
+  jamShareLink: () -> String? = { null },
 ) {
   BackHandler { onBack() }
   val fx by AudioFxStore.settings.collectAsStateWithLifecycle()
@@ -347,6 +355,120 @@ fun SettingsScreen(
               contentDescription = null,
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          }
+        }
+      }
+
+      // Listen together (Jam) card (upstream jam.rs + ui/jam.rs)
+      item(key = "settings_jam") {
+        val context = LocalContext.current
+        var jamCode by remember { mutableStateOf("") }
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth().testTag("settings_jam_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "Jam — Dengar Bersama",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "Semua anggota mendengar lagu yang sama di waktu yang sama. Audio tetap di-stream dari YouTube di perangkat masing-masing.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!jamState.active) {
+              Button(onClick = onCreateJam, modifier = Modifier.testTag("jam_create_button")) {
+                Text("Buat Room (Jadi Host)")
+              }
+              OutlinedTextField(
+                value = jamCode,
+                onValueChange = { jamCode = it },
+                label = { Text("Kode room (6 karakter)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("jam_code_field"),
+              )
+              OutlinedButton(
+                onClick = { onJoinJam(jamCode) },
+                modifier = Modifier.testTag("jam_join_button"),
+              ) {
+                Text("Gabung ke Room")
+              }
+            } else {
+              Text(
+                text = "Kode room: ${jamState.code.orEmpty()}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Text(
+                text = (if (jamState.isHost) "Anda host" else "Anda tamu") +
+                  " · ${jamState.members.size} anggota" +
+                  (if (jamState.reconnecting) " · menyambung ulang…" else ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              jamState.status?.let { st ->
+                Text(st, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              }
+              if (jamState.isHost) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text("Tamu boleh kontrol pemutaran", style = MaterialTheme.typography.bodySmall)
+                  Switch(
+                    checked = jamState.control,
+                    onCheckedChange = { onSetJamControl(it, jamState.queue) },
+                  )
+                }
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text("Tamu boleh tambah lagu", style = MaterialTheme.typography.bodySmall)
+                  Switch(
+                    checked = jamState.queue,
+                    onCheckedChange = { onSetJamControl(jamState.control, it) },
+                  )
+                }
+              } else {
+                Text(
+                  text = when {
+                    jamState.control && jamState.queue -> "Anda bisa kontrol dan menambah lagu."
+                    jamState.control -> "Anda bisa kontrol pemutaran; tambah lagu dimatikan host."
+                    jamState.queue -> "Anda bisa menambah lagu; kontrol pemutaran milik host."
+                    else -> "Hanya host yang bisa mengontrol dan menambah lagu."
+                  },
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                  val link = jamShareLink() ?: return@OutlinedButton
+                  val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "Ayo dengar bareng di Aeri Jam: $link")
+                  }
+                  runCatching {
+                    context.startActivity(Intent.createChooser(send, "Bagikan kode Jam").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                  }
+                }) {
+                  Text("Bagikan Kode")
+                }
+                Button(onClick = onLeaveJam, modifier = Modifier.testTag("jam_leave_button")) {
+                  Text(if (jamState.isHost) "Akhiri Room" else "Keluar")
+                }
+              }
+            }
           }
         }
       }

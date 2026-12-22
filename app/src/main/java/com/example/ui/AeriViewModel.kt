@@ -23,6 +23,11 @@ import com.example.core.CoreRepository
 import com.example.core.CoreState
 import com.example.core.Heatmap
 import com.example.core.HeatmapClient
+import com.example.jam.JamClient
+import com.example.jam.JamCmd
+import com.example.jam.JamCodes
+import com.example.jam.JamEvent
+import com.example.jam.JamMember
 import com.example.playback.ResolvedVideo
 import com.example.playback.VideoResolver
 import com.example.playback.AudioFxStore
@@ -31,6 +36,7 @@ import com.example.playback.PlaybackService
 import com.example.playback.YtmOkHttpFactory
 import com.example.scrobble.ScrobbleManager
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -142,6 +148,19 @@ data class VideoModeState(
   val startPositionMs: Long,
 )
 
+data class JamUiState(
+  val active: Boolean = false,
+  val code: String? = null,
+  val isHost: Boolean = false,
+  val you: String? = null,
+  val hostId: String? = null,
+  val members: List<JamMember> = emptyList(),
+  val control: Boolean = false,
+  val queue: Boolean = true,
+  val reconnecting: Boolean = false,
+  val status: String? = null,
+)
+
 data class PlayerUiState(
   val connected: Boolean = false,
   val isPlaying: Boolean = false,
@@ -220,6 +239,13 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private val _videoMode = MutableStateFlow<VideoModeState?>(null)
   val videoMode: StateFlow<VideoModeState?> = _videoMode.asStateFlow()
   private var videoResolveJob: Job? = null
+
+  private val _jamState = MutableStateFlow(JamUiState())
+  val jamState: StateFlow<JamUiState> = _jamState.asStateFlow()
+  private var jamClient: JamClient? = null
+  private var jamDesiredPlaying: Boolean? = null
+  private var jamLastTickMs: Long = 0L
+  private var jamLastSignature: String = ""
 
   private var controllerFuture: ListenableFuture<MediaController>? = null
   private var mediaController: MediaController? = null
@@ -399,6 +425,35 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
             flushPlayProgress()
           }
         }
+        // Jam room sync: host broadcasts queue/tick; guest follows desired play state.
+        val jam = _jamState.value
+        if (jam.active) {
+          if (jam.isHost) {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - jamLastTickMs >= 1000L) {
+              jamLastTickMs = nowMs
+              val sig = buildString {
+                append(activeTrack?.videoId ?: "")
+                append('|').append(queueIndex)
+                queue.forEach { append('|').append(it.videoId) }
+              }
+              val client = jamClient
+              if (client != null) {
+                if (sig != jamLastSignature) {
+                  jamLastSignature = sig
+                  client.sendState(queue, queueIndex, activeTrack?.videoId ?: "", pos, ctrl.isPlaying)
+                } else {
+                  client.sendTick(activeTrack?.videoId ?: "", pos, ctrl.isPlaying)
+                }
+              }
+            }
+          } else {
+            val desired = jamDesiredPlaying
+            if (desired != null && ctrl.isPlaying != desired) {
+              if (desired) ctrl.play() else ctrl.pause()
+            }
+          }
+        }
         delay(250L)
       }
     }
@@ -572,6 +627,14 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun handleLink(text: String) {
     val query = text.trim()
     if (query.isEmpty()) return
+    if (query.contains("aerimusic.app/jam") || query.startsWith("aeri://jam")) {
+      val code = runCatching { Uri.parse(query).getQueryParameter("c") }.getOrNull()
+        ?: query.substringAfter("c=", "").substringBefore('&')
+      if (!code.isNullOrBlank()) {
+        joinJamRoom(code)
+        return
+      }
+    }
     searchJob?.cancel()
     queueLinkSearch(query)
   }
@@ -690,6 +753,16 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun playTrack(track: Track, newQueue: List<Track>? = null) {
+    val jam = _jamState.value
+    if (jam.active && !jam.isHost) {
+      if (!jam.queue) {
+        repository.postNotice("Host mematikan tambah lagu di Jam.")
+        return
+      }
+      jamClient?.request(JamCmd.Next(track, false))
+      repository.postNotice("\"${track.title}\" dikirim ke antrean Jam.")
+      return
+    }
     if (newQueue != null && newQueue.isNotEmpty()) {
       originalQueue = newQueue
       queue = if (shuffleEnabled && newQueue.size > 1) {
@@ -770,6 +843,11 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun seekTo(targetMs: Long) {
     val safeTarget = targetMs.coerceAtLeast(0L)
     _playerState.value = _playerState.value.copy(positionMs = safeTarget)
+    val jam = _jamState.value
+    if (jam.active && !jam.isHost) {
+      jamClient?.request(JamCmd.Seek(safeTarget))
+      return
+    }
     mediaController?.seekTo(safeTarget)
   }
 
@@ -978,6 +1056,9 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     ctrl.setMediaItem(mediaItem, resumePositionMs)
     ctrl.prepare()
     ctrl.play()
+    if (_jamState.value.active && !_jamState.value.isHost && jamDesiredPlaying == false) {
+      ctrl.pause()
+    }
   }
 
   private fun ensurePlayStarted() {
@@ -1043,6 +1124,11 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun playNext() {
+    val jam = _jamState.value
+    if (jam.active && !jam.isHost) {
+      jamClient?.request(JamCmd.Skip)
+      return
+    }
     if (queue.isEmpty()) return
     val nextIdx = when {
       queueIndex in 0 until queue.lastIndex -> queueIndex + 1
@@ -1055,6 +1141,11 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun playPrevious() {
+    val jam = _jamState.value
+    if (jam.active && !jam.isHost) {
+      jamClient?.request(JamCmd.Prev)
+      return
+    }
     val ctrl = mediaController
     if (ctrl != null && ctrl.currentPosition > 3_000L) {
       seekTo(0L)
@@ -1129,6 +1220,15 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun togglePlayPause() {
+    val jam = _jamState.value
+    if (jam.active && !jam.isHost) {
+      if (!jam.control) {
+        repository.postNotice("Hanya host yang bisa mengontrol pemutaran di Jam.")
+        return
+      }
+      jamClient?.request(JamCmd.Toggle)
+      return
+    }
     val ctrl = mediaController ?: return
     if (ctrl.isPlaying) {
       ctrl.pause()
@@ -1155,6 +1255,183 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   fun warmSolver() {
     repository.warmSolver()
+  }
+
+  // ---------- Listen together (Jam) ----------
+
+  fun createJamRoom() = startJam(null)
+
+  fun joinJamRoom(rawCode: String) {
+    val code = JamCodes.normalize(rawCode)
+    if (code == null) {
+      repository.postNotice("Kode room Jam tidak valid (6 karakter).")
+      return
+    }
+    startJam(code)
+  }
+
+  private fun startJam(code: String?) {
+    leaveJam()
+    val host = code == null
+    val roomCode = code ?: JamCodes.newCode()
+    val client = JamClient(roomCode, host, "Pengguna Aeri")
+    jamClient = client
+    jamDesiredPlaying = null
+    jamLastTickMs = 0L
+    jamLastSignature = ""
+    _jamState.value = JamUiState(
+      active = true,
+      code = roomCode,
+      isHost = host,
+      status = if (host) "Membuat room Jam…" else "Bergabung ke room $roomCode…",
+    )
+    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+      client.events.collect { ev -> handleJamEvent(ev) }
+    }
+    client.connect()
+  }
+
+  fun leaveJam() {
+    val client = jamClient ?: run {
+      if (_jamState.value.active) _jamState.value = JamUiState()
+      return
+    }
+    val wasHost = _jamState.value.isHost
+    jamClient = null
+    jamDesiredPlaying = null
+    if (wasHost) runCatching { client.end() }
+    runCatching { client.leave() }
+    _jamState.value = JamUiState()
+    repository.postNotice(if (wasHost) "Room Jam diakhiri." else "Keluar dari room Jam.")
+  }
+
+  fun setJamControl(control: Boolean, queue: Boolean) {
+    val jam = _jamState.value
+    if (!jam.active || !jam.isHost) return
+    jamClient?.setControl(control, queue)
+    _jamState.value = jam.copy(control = control, queue = queue)
+  }
+
+  fun jamShareLink(): String? = _jamState.value.code?.let { JamCodes.shareLink(it) }
+
+  private fun handleJamEvent(ev: JamEvent) {
+    val cur = _jamState.value
+    when (ev) {
+      is JamEvent.Welcome -> {
+        val isHost = ev.host == ev.you
+        _jamState.value = cur.copy(
+          active = true,
+          isHost = isHost,
+          you = ev.you,
+          hostId = ev.host,
+          members = ev.members,
+          control = ev.control,
+          queue = ev.queue,
+          reconnecting = false,
+          status = if (isHost) "Room aktif. Bagikan kode ke teman." else "Terhubung ke room Jam.",
+        )
+      }
+      is JamEvent.Members -> _jamState.value = cur.copy(hostId = ev.host, members = ev.members)
+      is JamEvent.Control -> _jamState.value = cur.copy(control = ev.on, queue = ev.queue)
+      is JamEvent.State -> applyJamState(ev)
+      is JamEvent.Tick -> applyJamTick(ev)
+      is JamEvent.Req -> handleJamRequest(ev)
+      is JamEvent.Notice -> repository.postNotice(ev.text)
+      is JamEvent.Reconnecting -> _jamState.value = cur.copy(reconnecting = true, status = "Menyambung ulang…")
+      is JamEvent.Closed -> {
+        jamClient?.let { runCatching { it.leave() } }
+        jamClient = null
+        jamDesiredPlaying = null
+        _jamState.value = JamUiState()
+        repository.postNotice(ev.reason)
+      }
+    }
+  }
+
+  private fun applyJamState(ev: JamEvent.State) {
+    val jam = _jamState.value
+    if (!jam.active || jam.isHost) return
+    val newIds = ev.queue.map { it.videoId }
+    val oldIds = queue.map { it.videoId }
+    if (newIds != oldIds) {
+      originalQueue = ev.queue
+      queue = ev.queue
+    }
+    val idx = ev.index.coerceIn(0, (queue.lastIndex).coerceAtLeast(0))
+    queueIndex = idx
+    val targetTrack = queue.getOrNull(idx)
+    val targetPos = ev.posMs + (if (ev.playing) ev.ageMs else 0L)
+    val desiredId = ev.videoId.ifBlank { targetTrack?.videoId.orEmpty() }
+    jamDesiredPlaying = ev.playing
+    if (targetTrack != null && activeTrack?.videoId != desiredId) {
+      val trackToPlay = queue.firstOrNull { it.videoId == desiredId } ?: targetTrack
+      queueIndex = queue.indexOfFirst { it.videoId == trackToPlay.videoId }.coerceAtLeast(0)
+      resolveAndPlay(trackToPlay, resumePositionMs = targetPos.coerceAtLeast(0L))
+    } else {
+      val ctrl = mediaController
+      if (ctrl != null) {
+        if (kotlin.math.abs(ctrl.currentPosition - targetPos) > 1_500L) ctrl.seekTo(targetPos.coerceAtLeast(0L))
+        if (ev.playing && !ctrl.isPlaying) ctrl.play()
+        if (!ev.playing && ctrl.isPlaying) ctrl.pause()
+      }
+      updatePlayerState()
+    }
+  }
+
+  private fun applyJamTick(ev: JamEvent.Tick) {
+    val jam = _jamState.value
+    if (!jam.active || jam.isHost) return
+    val targetPos = (ev.posMs + (if (ev.playing) ev.ageMs else 0L)).coerceAtLeast(0L)
+    val ctrl = mediaController
+    jamDesiredPlaying = ev.playing
+    if (ev.videoId.isNotBlank() && activeTrack?.videoId != ev.videoId) {
+      val track = queue.firstOrNull { it.videoId == ev.videoId } ?: return
+      queueIndex = queue.indexOfFirst { it.videoId == ev.videoId }.coerceAtLeast(0)
+      resolveAndPlay(track, resumePositionMs = targetPos)
+      return
+    }
+    if (ctrl == null) return
+    if (kotlin.math.abs(ctrl.currentPosition - targetPos) > 1_500L) {
+      ctrl.seekTo(targetPos)
+    }
+    if (ev.playing && !ctrl.isPlaying) ctrl.play()
+    if (!ev.playing && ctrl.isPlaying) ctrl.pause()
+  }
+
+  private fun handleJamRequest(ev: JamEvent.Req) {
+    val jam = _jamState.value
+    if (!jam.active || !jam.isHost) return
+    val ctrl = mediaController
+    when (val cmd = ev.cmd) {
+      is JamCmd.Add -> {
+        if (queue.none { it.videoId == cmd.track.videoId }) {
+          queue = queue + cmd.track
+          originalQueue = originalQueue + cmd.track
+        }
+        updatePlayerState()
+        repository.postNotice("${ev.name.ifBlank { "Tamu" }} menambahkan \"${cmd.track.title}\" ke antrean.")
+      }
+      is JamCmd.Next -> {
+        if (cmd.now && ctrl?.isPlaying == false) togglePlayPause()
+        val insertAt = (queueIndex + 1).coerceIn(0, queue.size)
+        val mutable = queue.toMutableList()
+        mutable.add(insertAt, cmd.track)
+        queue = mutable
+        originalQueue = originalQueue + cmd.track
+        queueIndex = insertAt
+        resolveAndPlay(cmd.track, resumePositionMs = 0L)
+        repository.postNotice("${ev.name.ifBlank { "Tamu" }} memutar \"${cmd.track.title}\".")
+      }
+      JamCmd.Toggle -> togglePlayPause()
+      JamCmd.Skip -> playNext()
+      JamCmd.Prev -> playPrevious()
+      is JamCmd.Seek -> {
+        val p = cmd.posMs.coerceAtLeast(0L)
+        _playerState.value = _playerState.value.copy(positionMs = p)
+        ctrl?.seekTo(p)
+      }
+      is JamCmd.Jump -> playQueueItem(cmd.index)
+    }
   }
 
   fun clearNotice() {

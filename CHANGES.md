@@ -68,6 +68,11 @@ dari source code upstream:
   - Tombol video di Now Playing memanggil `AeriViewModel.openVideoMode()`; audio dijeda, video diputar dari posisi lagu, lalu saat ditutup audio dilanjutkan di posisi video.
   - Menambahkan `HeatmapClient.kt` (port `heatmap.rs`: youtube.com WEB `next`, `fallingFit` pool-adjacent-violators, blur, peak, interpolasi monotone cubic Fritsch–Carlson) dan menampilkannya di atas seek bar Now Playing.
 
+- **2026-12-22 — Jam / Dengar Bersama (`JamClient`)**
+  - Menambahkan `app/.../jam/JamClient.kt` (port `jam.rs`): kode room 6 karakter (tanpa 0/O/1/I/L, dukung format `JM` Morphe), tautan bagikan `aerimusic.app/jam/?c=`, WebSocket ke `wss://jam.aerimusic.app/jam/<kode>`, sinkronisasi jam server (`ping`/`pong` RTT terbaik), rejoin otomatis hingga 6 kali, validasi pesan, perintah tamu (`add`, `next`, `toggle`, `skip`, `prev`, `seek`, `jump`), kontrol izin host (`control`, `queue`), dan pengiriman state/tick.
+  - `AeriViewModel` memegang `jamState`: host menyiarkan antrean/posisi tiap detik, tamu mengikuti lagu & posisi host (resolve, seek, play/pause), permintaan tamu diterapkan host, dan tautan `aerimusic.app/jam` ditangani di `handleLink`.
+  - Kartu "Jam — Dengar Bersama" di `SettingsScreen`: buat room, gabung dengan kode, bagikan kode, sakelar izin tamu untuk host, jumlah anggota, dan tombol keluar/akhiri room.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

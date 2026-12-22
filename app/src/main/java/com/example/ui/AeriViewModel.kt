@@ -58,6 +58,7 @@ import uniffi.ytm_core.LinkTarget
 import uniffi.ytm_core.LyricsResult
 import uniffi.ytm_core.MoodItem
 import uniffi.ytm_core.FileTags
+import uniffi.ytm_core.SongComment
 import uniffi.ytm_core.OfflineTrack
 import uniffi.ytm_core.ParsedLink
 import uniffi.ytm_core.ResolvedAudio
@@ -138,6 +139,14 @@ sealed interface RelatedUiState {
   data class Success(val videoId: String, val shelves: List<Shelf>) : RelatedUiState
   data class Empty(val videoId: String) : RelatedUiState
   data class Error(val videoId: String, val message: String) : RelatedUiState
+}
+
+sealed interface CommentsUiState {
+  data object Idle : CommentsUiState
+  data class Loading(val videoId: String) : CommentsUiState
+  data class Success(val videoId: String, val comments: List<SongComment>) : CommentsUiState
+  data object Off : CommentsUiState
+  data class Error(val videoId: String, val message: String) : CommentsUiState
 }
 
 data class VideoModeState(
@@ -226,6 +235,10 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _relatedState = MutableStateFlow<RelatedUiState>(RelatedUiState.Idle)
   val relatedState: StateFlow<RelatedUiState> = _relatedState.asStateFlow()
+
+  private val _commentsState = MutableStateFlow<CommentsUiState>(CommentsUiState.Idle)
+  val commentsState: StateFlow<CommentsUiState> = _commentsState.asStateFlow()
+  private var commentsJob: Job? = null
 
   private val _historyState = MutableStateFlow<List<HistoryEntry>>(emptyList())
   val historyState: StateFlow<List<HistoryEntry>> = _historyState.asStateFlow()
@@ -1593,6 +1606,30 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       repository.rateSong(videoId, rating)
         .onFailure { repository.postNotice("Rating disimpan lokal; sinkronisasi akun gagal.") }
+    }
+  }
+
+  fun loadComments(force: Boolean = false) {
+    val videoId = activeTrack?.videoId ?: return
+    val current = _commentsState.value
+    if (!force) {
+      if (current is CommentsUiState.Success && current.videoId == videoId) return
+      if (current is CommentsUiState.Loading && current.videoId == videoId) return
+    }
+    commentsJob?.cancel()
+    _commentsState.value = CommentsUiState.Loading(videoId)
+    commentsJob = viewModelScope.launch {
+      repository.songComments(videoId)
+        .onSuccess { list ->
+          _commentsState.value = when {
+            list == null -> CommentsUiState.Off
+            list.isEmpty() -> CommentsUiState.Success(videoId, emptyList())
+            else -> CommentsUiState.Success(videoId, list)
+          }
+        }
+        .onFailure { err ->
+          _commentsState.value = CommentsUiState.Error(videoId, err.message ?: "Gagal memuat komentar.")
+        }
     }
   }
 

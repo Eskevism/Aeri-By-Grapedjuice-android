@@ -112,6 +112,11 @@ dari source code upstream:
   - `PlaybackOptionsStore.kt` baru (crossfade 0/3/6/10 dtk, gapless on/off); `AeriViewModel` menurunkan volume bertahap di akhir lagu lalu lanjut ke lagu berikutnya, kartu "Transisi Lagu" di Pengaturan.
   - Command palette baru ada commit tanpa entri CHANGES; entri ini mencakup keduanya.
 
+- **2026-12-22 — Komentar lagu**
+  - Modul Rust baru `ytm-core/src/comments.rs` (port `ytm::comments`): token tab Comments dari `next`, ambil halaman komentar, parser dua bentuk (`commentEntityPayload` dan `commentRenderer`), token halaman berikutnya, aksi komentar (reply/like) sebagai akun.
+  - FFI `songComments`/`songCommentsMore` + tipe `SongComment` (stub sinkron), `CoreRepository`, `AeriViewModel` (`commentsState`, `loadComments`).
+  - Tombol komentar di Now Playing membuka `CommentsSheet` (daftar komentar: penulis, isi, jumlah suka, waktu).
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

@@ -345,6 +345,15 @@ pub struct TempoStages {
     pub resample: f32,
 }
 
+/// One comment on a song.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SongComment {
+    pub author: String,
+    pub text: String,
+    pub like_count: String,
+    pub published: String,
+}
+
 /// Editable ID3v2 fields of a downloaded audio file.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FileTags {

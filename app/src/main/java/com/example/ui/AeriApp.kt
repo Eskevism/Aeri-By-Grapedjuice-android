@@ -68,6 +68,7 @@ import com.example.ui.screens.ArtistScreen
 import com.example.ui.screens.AudioFxScreen
 import com.example.ui.screens.AudioFxSheet
 import com.example.ui.screens.CollectionDetailScreen
+import com.example.ui.screens.CommentsSheet
 import com.example.ui.screens.CommandPaletteDialog
 import com.example.ui.screens.PaletteEntry
 import com.example.ui.screens.ExploreScreen
@@ -129,6 +130,8 @@ fun AeriApp(viewModel: AeriViewModel) {
   var showNowPlaying by remember { mutableStateOf(false) }
   var showQueueSheet by remember { mutableStateOf(false) }
   var showRelatedSheet by remember { mutableStateOf(false) }
+  var showCommentsSheet by remember { mutableStateOf(false) }
+  val commentsState by viewModel.commentsState.collectAsStateWithLifecycle()
   var showSplash by remember { mutableStateOf(true) }
   var showPalette by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
@@ -589,6 +592,10 @@ fun AeriApp(viewModel: AeriViewModel) {
         viewModel.loadRelated()
         showRelatedSheet = true
       },
+      onOpenComments = {
+        viewModel.loadComments()
+        showCommentsSheet = true
+      },
       onArtistClick = { artistId, artistName ->
         showNowPlaying = false
         showSettings = false
@@ -655,6 +662,14 @@ fun AeriApp(viewModel: AeriViewModel) {
       onDismiss = { showQueueSheet = false },
       onPlayIndex = { idx -> viewModel.playQueueItem(idx) },
       onRemoveIndex = { idx -> viewModel.removeFromQueue(idx) },
+    )
+  }
+
+  if (showCommentsSheet) {
+    CommentsSheet(
+      state = commentsState,
+      onDismiss = { showCommentsSheet = false },
+      onRetry = { viewModel.loadComments(force = true) },
     )
   }
 

@@ -29,6 +29,7 @@ import uniffi.ytm_core.LyricsResult
 import uniffi.ytm_core.OfflineTrack
 import uniffi.ytm_core.ParsedLink
 import uniffi.ytm_core.ResolvedAudio
+import uniffi.ytm_core.SongComment
 import uniffi.ytm_core.ReverbRoom
 import uniffi.ytm_core.Shelf
 import uniffi.ytm_core.SkipSegment
@@ -418,6 +419,11 @@ class CoreRepository(context: Context) : EventListener {
     val core = handle ?: return@withContext Result.failure(unavailableCoreError())
     runCatching { core.addToPlaylist(playlistId, videoIds, skipDuplicates) }
       .recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun songComments(videoId: String): Result<List<SongComment>?> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.songComments(videoId) }.recoverCatching { throw friendlyError(it) }
   }
 
   suspend fun readFileTags(filePath: String): Result<FileTags> = withContext(Dispatchers.IO) {

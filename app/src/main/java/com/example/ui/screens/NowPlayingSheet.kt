@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.DownloadForOffline
@@ -101,6 +102,7 @@ import com.example.playback.AudioFxStore
 import com.example.ui.AbLoopState
 import com.example.ui.LyricsUiState
 import com.example.ui.PlayerUiState
+import com.example.ui.CommentsUiState
 import com.example.ui.RelatedUiState
 import com.example.ui.RepeatMode
 import uniffi.ytm_core.Card
@@ -149,6 +151,7 @@ fun NowPlayingSheet(
   playlists: List<Card> = emptyList(),
   onAddToPlaylist: (playlistId: String) -> Unit = {},
   onCreatePlaylistWithTrack: (title: String) -> Unit = {},
+  onOpenComments: () -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val spectrum by AudioFxStore.spectrum.collectAsStateWithLifecycle()
@@ -253,6 +256,15 @@ fun NowPlayingSheet(
               Icon(
                 imageVector = Icons.Filled.SmartDisplay,
                 contentDescription = "Putar video",
+              )
+            }
+            IconButton(
+              onClick = onOpenComments,
+              modifier = Modifier.testTag("now_playing_comments_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.Comment,
+                contentDescription = "Komentar",
               )
             }
             IconButton(
@@ -1261,6 +1273,131 @@ fun RelatedSheet(
                         onClick = { onCardClick(card) },
                       )
                     }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun CommentsSheet(
+  state: CommentsUiState,
+  onDismiss: () -> Unit,
+  onRetry: () -> Unit,
+) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surface,
+    modifier = Modifier.testTag("comments_sheet"),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(bottom = 16.dp),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Komentar",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+        )
+        IconButton(onClick = onDismiss) {
+          Icon(Icons.Filled.Close, contentDescription = "Tutup komentar")
+        }
+      }
+      when (state) {
+        CommentsUiState.Idle, is CommentsUiState.Loading -> {
+          Box(
+            modifier = Modifier.fillMaxWidth().padding(36.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+          }
+        }
+
+        CommentsUiState.Off -> {
+          Box(
+            modifier = Modifier.fillMaxWidth().padding(32.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = "Komentar dinonaktifkan untuk lagu ini.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+
+        is CommentsUiState.Error -> {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = state.message,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.error,
+              textAlign = TextAlign.Center,
+            )
+            TextButton(onClick = onRetry) { Text("Coba Lagi") }
+          }
+        }
+
+        is CommentsUiState.Success -> {
+          if (state.comments.isEmpty()) {
+            Box(
+              modifier = Modifier.fillMaxWidth().padding(32.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = "Belum ada komentar.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          } else {
+            LazyColumn(
+              contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.height(460.dp),
+            ) {
+              itemsIndexed(
+                items = state.comments,
+                key = { index, c -> "comment_${index}_${c.author}_${c.published}" },
+              ) { _, comment ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = comment.author,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                  Text(
+                    text = comment.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                  )
+                  val meta = listOf(comment.likeCount, comment.published)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                  if (meta.isNotBlank()) {
+                    Text(
+                      text = meta,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                   }
                 }
               }

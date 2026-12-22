@@ -909,6 +909,76 @@ impl CoreHandle {
         })
     }
 
+    /// The first page of a song's comments (`None` when comments are off).
+    pub fn song_comments(&self, video_id: String) -> Result<Option<Vec<SongComment>>, CoreError> {
+        catch(|| {
+            let page = self
+                .rt
+                .block_on(crate::comments::comments(
+                    &self.backend.api,
+                    &video_id,
+                    true,
+                ))
+                .map_err(map_err)?;
+            Ok(page.map(|p| {
+                crate::comments::parse_comment_page(&p)
+                    .into_iter()
+                    .map(|c| SongComment {
+                        author: c.author,
+                        text: c.text,
+                        like_count: c.like_count,
+                        published: c.published,
+                    })
+                    .collect()
+            }))
+        })
+    }
+
+    /// The next page of a song's comments.
+    pub fn song_comments_more(&self, video_id: String) -> Result<Vec<SongComment>, CoreError> {
+        catch(|| {
+            let page = self
+                .rt
+                .block_on(crate::comments::comments(
+                    &self.backend.api,
+                    &video_id,
+                    true,
+                ))
+                .map_err(map_err)?;
+            let Some(page) = page else { return Ok(Vec::new()) };
+            let mut out: Vec<SongComment> = crate::comments::parse_comment_page(&page)
+                .into_iter()
+                .map(|c| SongComment {
+                    author: c.author,
+                    text: c.text,
+                    like_count: c.like_count,
+                    published: c.published,
+                })
+                .collect();
+            let mut token = crate::comments::next_page_token(&page);
+            let mut guard = 0;
+            while let Some(tok) = token.take() {
+                if guard >= 5 {
+                    break;
+                }
+                guard += 1;
+                let Ok(next) = self.rt.block_on(crate::comments::comments_page(
+                    &self.backend.api,
+                    &tok,
+                    true,
+                )) else { break };
+                out.extend(crate::comments::parse_comment_page(&next).into_iter().map(|c| SongComment {
+                    author: c.author,
+                    text: c.text,
+                    like_count: c.like_count,
+                    published: c.published,
+                }));
+                token = crate::comments::next_page_token(&next);
+            }
+            Ok(out)
+        })
+    }
+
     /// Reads the ID3v2 tags of a downloaded audio file.
     pub fn read_file_tags(&self, file_path: String) -> Result<FileTags, CoreError> {
         catch(|| {

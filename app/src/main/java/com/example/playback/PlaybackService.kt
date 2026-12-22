@@ -51,10 +51,14 @@ class PlaybackService : MediaSessionService() {
   override fun onCreate() {
     super.onCreate()
     AudioFxStore.init(this)
+    AudioCacheStore.init(this)
     val okHttpClient = YtmOkHttpFactory.build()
-    // DefaultDataSource keeps OkHttp for http(s) streams and lets downloaded
+    val httpFactory: androidx.media3.datasource.DataSource.Factory = OkHttpDataSource.Factory(okHttpClient)
+    // Optional LRU stream cache (upstream audio_cache.rs); wraps OkHttp when enabled.
+    val cacheFactory = AudioCacheStore.cacheDataSourceFactory(this, httpFactory)
+    // DefaultDataSource keeps OkHttp/cache for http(s) streams and lets downloaded
     // `file://` songs in the app's private folder play without a server.
-    val dataSourceFactory = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(okHttpClient))
+    val dataSourceFactory = DefaultDataSource.Factory(this, cacheFactory ?: httpFactory)
     val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
     val audioAttributes = AudioAttributes.Builder()

@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.CoreState
+import com.example.playback.AudioCacheStore
 import com.example.playback.AudioFxStore
 import com.example.scrobble.ScrobbleManager
 import com.example.ui.JamUiState
@@ -68,6 +69,15 @@ import com.example.ui.theme.ACCENT_PRESETS
 import com.example.ui.theme.FontChoice
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.ThemeStore
+
+private fun formatBytes(bytes: Long): String {
+  if (bytes < 1024L) return "$bytes B"
+  val kb = bytes / 1024.0
+  if (kb < 1024.0) return "%.1f KB".format(kb)
+  val mb = kb / 1024.0
+  if (mb < 1024.0) return "%.1f MB".format(mb)
+  return "%.2f GB".format(mb / 1024.0)
+}
 
 @Composable
 fun SettingsScreen(
@@ -355,6 +365,85 @@ fun SettingsScreen(
               contentDescription = null,
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          }
+        }
+      }
+
+      // Streaming audio cache (upstream audio_cache.rs)
+      item(key = "settings_cache") {
+        val cacheSettings by AudioCacheStore.settings.collectAsStateWithLifecycle()
+        val cacheSize by AudioCacheStore.sizeBytes.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { AudioCacheStore.refreshSize() }
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth().testTag("settings_cache_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Cache Audio Streaming",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text = "Simpan lagu yang di-stream agar tidak diunduh ulang (LRU).",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = cacheSettings.enabled,
+                onCheckedChange = { AudioCacheStore.setEnabled(it) },
+                modifier = Modifier.testTag("cache_enabled_switch"),
+              )
+            }
+            Row(
+              modifier = Modifier.horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              AudioCacheStore.CAPS_GB.forEach { gb ->
+                val selected = cacheSettings.capGb == gb
+                Surface(
+                  color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.clickable { AudioCacheStore.setCapGb(gb) },
+                ) {
+                  Text(
+                    text = "$gb GB",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                  )
+                }
+              }
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = "Terpakai: ${formatBytes(cacheSize)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              OutlinedButton(
+                onClick = { AudioCacheStore.clearCache() },
+                modifier = Modifier.testTag("cache_clear_button"),
+              ) {
+                Text("Bersihkan Cache")
+              }
+            }
           }
         }
       }

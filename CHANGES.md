@@ -73,6 +73,11 @@ dari source code upstream:
   - `AeriViewModel` memegang `jamState`: host menyiarkan antrean/posisi tiap detik, tamu mengikuti lagu & posisi host (resolve, seek, play/pause), permintaan tamu diterapkan host, dan tautan `aerimusic.app/jam` ditangani di `handleLink`.
   - Kartu "Jam — Dengar Bersama" di `SettingsScreen`: buat room, gabung dengan kode, bagikan kode, sakelar izin tamu untuk host, jumlah anggota, dan tombol keluar/akhiri room.
 
+- **2026-12-22 — Cache audio streaming (`AudioCacheStore`)**
+  - Menambahkan `AudioCacheStore.kt` (port `audio_cache.rs`): cache LRU Media3 `SimpleCache` di `audio_cache/`, batas 1/2/5/10 GB (default 2 GB), nonaktif default, ukuran terpakai, dan hapus cache.
+  - `PlaybackService` membungkus `OkHttpDataSource` dengan `CacheDataSource` saat cache aktif; `app/build.gradle.kts` + `libs.versions.toml` menambah `media3-datasource-cache:1.5.1`.
+  - Kartu "Cache Audio Streaming" di `SettingsScreen` untuk sakelar, pilihan kapasitas, ukuran terpakai, dan tombol bersihkan.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

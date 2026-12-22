@@ -27,6 +27,14 @@ dari source code upstream:
   - Mengekspos `home_shelves`, `search_tracks`, `resolve_audio`, `mark_visionos_hls`, dan `mark_stream_refused` lewat UniFFI `CoreHandle` (`ffi/api.rs`, `ffi/types.rs`) dan menyinkronkan stub Kotlin `uniffi/ytm_core/ytm_core.kt`.
   - Menyambungkan `CoreRepository`, `AeriViewModel`, `PlaybackService` (per-item `User-Agent`, `LoudnessEnhancer`, fallback HTTP 403 ke HLS), serta layar Compose `HomeScreen`, `SearchScreen`, dan `MiniPlayerBar`.
 
+- **2026-12-22 — Fitur lanjutan dari referensi `src/` upstream**
+  - Menambahkan modul Rust baru di `ytm-core/src/`: `lyrics_cache.rs` (cache lirik lokal di `files/lyrics_cache`), `history.rs` (riwayat pemutaran `history.json`), `ratings.rs` (like/dislike lokal `ratings.json`), `offline_playlists.rs` (snapshot playlist `offline_playlists.json`), `link.rs` (parser tautan YouTube Music + Spotify/Deezer/Tidal/SoundCloud/Apple Music/Bandcamp), `shuffle.rs` (shuffled dengan sebaran artis/album), dan `audio/` (`limiter.rs`, `reverb.rs`, `spectrum.rs`, `tempo.rs`).
+  - Mengekspos fitur baru lewat `ffi/api.rs` + `ffi/types.rs`: `cached_lyrics`, `fetch_lyrics_uncached`, `clear_lyrics_cache`, `record_play`, `history_entries`, `remove_history_entry`, `clear_history`, `resolve_external_link`, `rate_song`, `song_rating`, `shuffle_tracks`, `related_shelves`, `offline_playlists`, `set_tempo`, `push_spectrum`, serta objek UniFFI `AudioLimiter`, `AudioReverb`, `TempoControl`, `SpectrumAnalyzer`.
+  - Backend (`core/backend.rs`, `core/ytm.rs`) kini mengambil radio/lagu terkait dari endpoint InnerTube `next`, menyinkronkan rating akun saat login, dan me-resolve tautan layanan musik lain melalui oEmbed/API metadata lalu mencari di YouTube Music.
+  - Android: `CoreRepository` + `AeriViewModel` tersambung ke riwayat, rating, lagu terkait, playlist offline, link parser, dan shuffle; `AudioFxStore` + `AeriAudioProcessor` (Media3) mendapat limiter look-ahead, Freeverb, dan analyzer spektrum 24-band; `PlaybackService` menerapkan kecepatan/pitch via `PlaybackParameters`.
+  - Compose UI: tombol like/dislike dan tombol lagu terkait + `RelatedSheet` + visualizer spektrum di Now Playing; seksi Riwayat Pemutaran dan Playlist Tersimpan (Offline) di tab Koleksi; kartu Kecepatan, Nada & Reverb di layar Equalizer; intent-filter `VIEW` untuk membuka tautan musik langsung di Aeri.
+  - Membersihkan warning `unexpected_cfgs` (`local-files`) lewat konfigurasi `[lints.rust]` di `ytm-core/Cargo.toml`.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

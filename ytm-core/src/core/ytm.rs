@@ -1445,3 +1445,170 @@ fn upload_kind(id: &str) -> Option<&'static str> {
         None
     }
 }
+
+/// Fetches the "Up next" radio queue and related shelves for `video_id` from the
+/// InnerTube `next` endpoint.
+pub async fn related(api: &Api, video_id: &str, auth: bool) -> anyhow::Result<Vec<Shelf>> {
+    let body = json!({
+        "videoId": video_id,
+        "playlistId": format!("RDAMVM{video_id}"),
+        "isAudioOnly": true,
+        "tuner": "ATC",
+    });
+    let v = api.call("next", body, auth).await?;
+    let mut out: Vec<Shelf> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+
+    let panel = &v["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]
+        ["watchNextTabbedResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+        ["musicQueueRenderer"]["content"]["playlistPanelRenderer"]["contents"];
+    let mut radio: Vec<Track> = Vec::new();
+    for item in arr(panel) {
+        if let Some(t) = playlist_panel_track(&item["playlistPanelVideoRenderer"]) {
+            if !radio.iter().any(|x| x.id == t.id) {
+                radio.push(t);
+            }
+        }
+    }
+    if !radio.is_empty() {
+        out.push(Shelf {
+            title: "Radio & lagu terkait".to_owned(),
+            strapline: None,
+            strap_thumb: None,
+            own: false,
+            speed_dial: false,
+            kind: ShelfKind::Songs {
+                tracks: radio,
+                rows: 4,
+                episodes: false,
+            },
+        });
+        seen.push("radio & lagu terkait".to_owned());
+    }
+
+    collect_shelves(&v, 0, &mut out, &mut seen);
+    // Keep the radio shelf first, then the remaining shelves.
+    out.truncate(12);
+    Ok(out)
+}
+
+fn playlist_panel_track(r: &Value) -> Option<Track> {
+    if r.is_null() {
+        return None;
+    }
+    let id = r["videoId"].as_str()?.to_owned();
+    let title = text(&r["title"]).or_else(|| r["title"]["simpleText"].as_str().map(str::to_owned))?;
+    let mut artists = artist_links(&r["longBylineText"]);
+    let mut album = None;
+    for run in runs(&r["longBylineText"]) {
+        if page_type(run) == Some("MUSIC_PAGE_TYPE_ALBUM") {
+            album = Some(Link {
+                name: run["text"].as_str().unwrap_or_default().to_owned(),
+                id: browse_id(run),
+            });
+        }
+    }
+    if artists.is_empty() {
+        if let Some(line) = text(&r["longBylineText"]) {
+            let name = line.split('•').next().unwrap_or(&line).trim();
+            if !name.is_empty() {
+                artists.push(Link {
+                    name: name.to_owned(),
+                    id: None,
+                });
+            }
+        }
+    }
+    let duration = text(&r["lengthText"])
+        .or_else(|| r["lengthText"]["simpleText"].as_str().map(str::to_owned))
+        .and_then(|s| parse_duration(&s));
+    let mut thumbs_list = thumbs(&r["thumbnail"]["musicThumbnailRenderer"]);
+    if thumbs_list.is_empty() {
+        thumbs_list = thumbs(&r["thumbnail"]);
+    }
+    Some(Track {
+        id,
+        title,
+        artists,
+        album,
+        duration,
+        thumbs: thumbs_list,
+        track_nr: None,
+        plays: None,
+        music_video: false,
+        video: false,
+        explicit: false,
+        stands_for: None,
+    })
+}
+
+fn collect_shelves(v: &Value, depth: usize, out: &mut Vec<Shelf>, seen: &mut Vec<String>) {
+    if depth > 14 || out.len() >= 12 {
+        return;
+    }
+    match v {
+        Value::Object(map) => {
+            for (key, val) in map {
+                if out.len() >= 12 {
+                    return;
+                }
+                if key == "musicCarouselShelfRenderer" {
+                    let wrapper = json!({ "musicCarouselShelfRenderer": val });
+                    if let Some(s) = shelf(&wrapper, false) {
+                        let k = s.title.to_lowercase();
+                        if !seen.contains(&k) {
+                            seen.push(k);
+                            out.push(s);
+                        }
+                    }
+                } else if key == "musicGridCarouselShelfViewModel" {
+                    if let Some(s) = grid_shelf(val, false) {
+                        let k = s.title.to_lowercase();
+                        if !seen.contains(&k) {
+                            seen.push(k);
+                            out.push(s);
+                        }
+                    }
+                } else if key == "musicShelfRenderer" {
+                    if let Some(s) = music_shelf_renderer(val) {
+                        let k = s.title.to_lowercase();
+                        if !seen.contains(&k) {
+                            seen.push(k);
+                            out.push(s);
+                        }
+                    }
+                }
+                collect_shelves(val, depth + 1, out, seen);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_shelves(item, depth + 1, out, seen);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn music_shelf_renderer(s: &Value) -> Option<Shelf> {
+    let tracks: Vec<Track> = arr(&s["contents"])
+        .iter()
+        .filter_map(|i| list_item(&i["musicResponsiveListItemRenderer"]))
+        .collect();
+    if tracks.is_empty() {
+        return None;
+    }
+    let title = text(&s["title"]).unwrap_or_else(|| "Lagu terkait".to_owned());
+    Some(Shelf {
+        title,
+        strapline: None,
+        strap_thumb: None,
+        own: false,
+        speed_dial: false,
+        kind: ShelfKind::Songs {
+            tracks,
+            rows: 4,
+            episodes: false,
+        },
+    })
+}

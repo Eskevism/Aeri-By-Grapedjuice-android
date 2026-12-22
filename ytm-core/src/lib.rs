@@ -4,9 +4,16 @@
 //! for Kotlin/Jetpack Compose and Media3/ExoPlayer. No desktop UI, audio-output,
 //! WebView subprocess, keyring, or `yt-dlp` dependencies are linked here.
 
+pub mod audio;
 pub mod core;
 pub mod ffi;
+pub mod history;
+pub mod link;
+pub mod lyrics_cache;
+pub mod offline_playlists;
 pub mod platform;
+pub mod ratings;
+pub mod shuffle;
 
 uniffi::setup_scaffolding!();
 

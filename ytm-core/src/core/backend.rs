@@ -21,7 +21,7 @@ use crate::core::ytmapi::Api;
 use crate::ffi::types::{
     ArtistPage, AudioCodec, AudioQualityPref, Card, CollectionDetail, CollectionKind, ExplorePage,
     LibraryPage, LinkTarget, LyricLine, LyricsResult, LyricsSync, MoodItem, ResolvedAudio, Shelf,
-    ShelfKind, SkipSegment, StreamOrigin, Track,
+    ShelfKind, SkipSegment, SongRating, StreamOrigin, Track,
 };
 
 const REFUSAL_KEPT: Duration = Duration::from_secs(10 * 60);
@@ -330,6 +330,169 @@ impl Backend {
             }
         }
     }
+
+    /// Resolves a pasted link from another music service by looking up its title
+    /// (oEmbed / public metadata API) and searching YouTube Music for it.
+    pub async fn resolve_external_link(
+        &self,
+        service: &str,
+        kind: &str,
+        url: &str,
+    ) -> anyhow::Result<Vec<Track>> {
+        let http = self.api.http();
+        let ua = crate::core::webmusic::UA;
+        let query = match service.to_ascii_lowercase().as_str() {
+            "spotify" => {
+                check_url(url, "open.spotify.com", &["open.spotify.com", "play.spotify.com"])?;
+                let encoded: String = url::form_urlencoded::byte_serialize(url.as_bytes()).collect();
+                let v: serde_json::Value = http
+                    .get(format!("https://open.spotify.com/oembed?url={encoded}"))
+                    .header(reqwest::header::USER_AGENT, ua)
+                    .timeout(Duration::from_secs(10))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                let title = v["title"].as_str().unwrap_or_default().trim();
+                let author = v["author_name"].as_str().unwrap_or_default().trim();
+                if title.is_empty() {
+                    anyhow::bail!("Judul tautan Spotify tidak dapat dibaca.");
+                }
+                format!("{title} {author}").trim().to_owned()
+            }
+            "deezer" => {
+                check_url(url, "deezer.com", &["deezer.com", "www.deezer.com"] )?;
+                let id = url
+                    .split('?')
+                    .next()
+                    .unwrap_or_default()
+                    .rsplit('/')
+                    .find(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+                    .ok_or_else(|| anyhow::anyhow!("ID tautan Deezer tidak valid."))?;
+                let kind_path = match kind {
+                    "album" | "playlist" | "artist" => kind,
+                    _ => "track",
+                };
+                let v: serde_json::Value = http
+                    .get(format!("https://api.deezer.com/{kind_path}/{id}"))
+                    .timeout(Duration::from_secs(10))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                let title = v["title"].as_str().unwrap_or_default().trim();
+                let artist = v["artist"]["name"].as_str().unwrap_or_default().trim();
+                if title.is_empty() {
+                    anyhow::bail!("Judul tautan Deezer tidak dapat dibaca.");
+                }
+                format!("{title} {artist}").trim().to_owned()
+            }
+            "tidal" | "soundcloud" | "apple music" | "bandcamp" => {
+                let host = url::Url::parse(url)
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_owned))
+                    .unwrap_or_default();
+                anyhow::ensure!(
+                    url.starts_with("https://") && !host.is_empty(),
+                    "Tautan tidak valid"
+                );
+                let html = http
+                    .get(url)
+                    .header(reqwest::header::USER_AGENT, ua)
+                    .timeout(Duration::from_secs(12))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .text()
+                    .await?;
+                let mut title = meta_content(&html, "og:title")
+                    .or_else(|| meta_content(&html, "twitter:title"))
+                    .unwrap_or_default();
+                if let Some(desc) = meta_content(&html, "og:description") {
+                    if !title.is_empty() && !title.to_lowercase().contains(&desc.to_lowercase()) {
+                        title.push(' ');
+                        title.push_str(&desc);
+                    }
+                }
+                if title.trim().is_empty() {
+                    anyhow::bail!("Judul halaman musik tidak dapat dibaca.");
+                }
+                title.trim().to_owned()
+            }
+            _ => anyhow::bail!("Layanan musik belum didukung: {service}"),
+        };
+        let tracks = self.search_tracks(&query).await?;
+        anyhow::ensure!(
+            !tracks.is_empty(),
+            "Tidak ada hasil YouTube Music untuk tautan ini."
+        );
+        Ok(tracks)
+    }
+
+    /// Related songs, radio mix, and recommendations for a playing song.
+    pub async fn related_shelves(&self, video_id: &str) -> anyhow::Result<Vec<Shelf>> {
+        let auth = self.api.account().is_some();
+        let shelves = ytm::related(&self.api, video_id, auth).await?;
+        Ok(shelves.into_iter().map(shelf_to_ffi).collect())
+    }
+
+    /// Syncs a rating to YouTube Music for signed-in accounts. Guest accounts keep
+    /// the rating locally only.
+    pub async fn set_rating(&self, video_id: &str, rating: SongRating) -> anyhow::Result<()> {
+        if self.api.account().is_none() {
+            return Ok(());
+        }
+        let word = match rating {
+            SongRating::Like => "LIKE",
+            SongRating::Dislike => "DISLIKE",
+            SongRating::None => "INDIFFERENT",
+        };
+        self.api
+            .call(
+                "like/like",
+                serde_json::json!({ "target": { "videoId": video_id }, "rating": word }),
+                true,
+            )
+            .await?;
+        Ok(())
+    }
+}
+
+fn check_url(url: &str, suffix: &str, allowed: &[&str]) -> anyhow::Result<()> {
+    let parsed = url::Url::parse(url)?;
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    let ok = parsed.scheme() == "https"
+        && (allowed.contains(&host.as_str()) || host == suffix || host.ends_with(&format!(".{suffix}")));
+    anyhow::ensure!(ok, "Tautan tidak valid");
+    Ok(())
+}
+
+fn meta_content(html: &str, property: &str) -> Option<String> {
+    let needle = format!("{property}\"");
+    let mut from = 0usize;
+    while let Some(rel) = html[from..].find("<meta") {
+        let start = from + rel;
+        let end = html[start..].find('>')? + start;
+        let tag = &html[start..end];
+        if tag.contains(&needle) {
+            let c = tag.find("content=")? + "content=".len();
+            let rest = tag[c..].trim_start();
+            let quote = rest.chars().next()?;
+            let value = rest[quote.len_utf8()..].split(quote).next()?;
+            let cleaned = value
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&#x27;", "'");
+            if !cleaned.trim().is_empty() {
+                return Some(cleaned);
+            }
+        }
+        from = end;
+    }
+    None
 }
 
 fn needs_account(e: &anyhow::Error) -> bool {

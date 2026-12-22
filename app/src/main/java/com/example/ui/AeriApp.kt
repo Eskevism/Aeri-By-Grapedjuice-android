@@ -74,6 +74,7 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.NowPlayingSheet
 import com.example.ui.screens.QueueSheet
+import com.example.ui.screens.RelatedSheet
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import kotlinx.coroutines.delay
@@ -102,6 +103,10 @@ fun AeriApp(viewModel: AeriViewModel) {
   val artistState by viewModel.artistState.collectAsStateWithLifecycle()
   val searchState by viewModel.searchState.collectAsStateWithLifecycle()
   val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+  val ratingState by viewModel.ratingState.collectAsStateWithLifecycle()
+  val relatedState by viewModel.relatedState.collectAsStateWithLifecycle()
+  val historyState by viewModel.historyState.collectAsStateWithLifecycle()
+  val offlinePlaylists by viewModel.offlinePlaylists.collectAsStateWithLifecycle()
   val lastNotice by viewModel.lastNotice.collectAsStateWithLifecycle()
   val hasSavedSession by viewModel.hasSavedSession.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
@@ -113,6 +118,7 @@ fun AeriApp(viewModel: AeriViewModel) {
   var showAudioFxSheet by remember { mutableStateOf(false) }
   var showNowPlaying by remember { mutableStateOf(false) }
   var showQueueSheet by remember { mutableStateOf(false) }
+  var showRelatedSheet by remember { mutableStateOf(false) }
   var showSplash by remember { mutableStateOf(true) }
   var searchQuery by remember { mutableStateOf("") }
   val snackbarHostState = remember { SnackbarHostState() }
@@ -131,7 +137,10 @@ fun AeriApp(viewModel: AeriViewModel) {
   LaunchedEffect(selectedTab) {
     when (selectedTab) {
       AeriTab.Explore -> viewModel.loadExplore()
-      AeriTab.Library -> if (hasSavedSession) viewModel.loadLibrary()
+      AeriTab.Library -> {
+        viewModel.refreshLocalLibrary()
+        if (hasSavedSession) viewModel.loadLibrary()
+      }
       else -> Unit
     }
   }
@@ -410,11 +419,22 @@ fun AeriApp(viewModel: AeriViewModel) {
                     coreState = coreState,
                     libraryState = libraryState,
                     hasSavedSession = hasSavedSession,
+                    currentVideoId = playerState.currentVideoId,
+                    history = historyState,
+                    offlinePlaylists = offlinePlaylists,
                     onSignInClick = { showLoginWebView = true },
                     onLogoutClick = { viewModel.logout() },
-                    onRefresh = { viewModel.refreshLibrary() },
+                    onRefresh = {
+                      viewModel.refreshLibrary()
+                      viewModel.refreshLocalLibrary()
+                    },
                     onCardClick = { card -> viewModel.playCard(card) },
                     onLikedSongsClick = { viewModel.openCollection("LM", "Lagu yang Disukai") },
+                    onHistoryEntryClick = { entry -> viewModel.playHistoryEntry(entry) },
+                    onRemoveHistoryEntry = { id -> viewModel.removeHistoryEntry(id) },
+                    onClearHistory = { viewModel.clearHistory() },
+                    onOfflinePlaylistClick = { detail -> viewModel.openOfflinePlaylist(detail) },
+                    onRemoveOfflinePlaylist = { id -> viewModel.removeOfflinePlaylist(id) },
                   )
                 }
               }
@@ -474,6 +494,7 @@ fun AeriApp(viewModel: AeriViewModel) {
     NowPlayingSheet(
       state = playerState,
       lyricsState = lyricsState,
+      rating = ratingState,
       onDismiss = { showNowPlaying = false },
       onTogglePlay = { viewModel.togglePlayPause() },
       onNext = { viewModel.playNext() },
@@ -485,6 +506,12 @@ fun AeriApp(viewModel: AeriViewModel) {
         viewModel.activeTrackOrNull()?.let { viewModel.loadLyricsFor(it, force = true) }
       },
       onOpenQueue = { showQueueSheet = true },
+      onToggleLike = { viewModel.toggleLike() },
+      onToggleDislike = { viewModel.toggleDislike() },
+      onOpenRelated = {
+        viewModel.loadRelated()
+        showRelatedSheet = true
+      },
       onArtistClick = { artistId, artistName ->
         showNowPlaying = false
         showSettings = false
@@ -508,6 +535,17 @@ fun AeriApp(viewModel: AeriViewModel) {
       onDismiss = { showQueueSheet = false },
       onPlayIndex = { idx -> viewModel.playQueueItem(idx) },
       onRemoveIndex = { idx -> viewModel.removeFromQueue(idx) },
+    )
+  }
+
+  if (showRelatedSheet) {
+    RelatedSheet(
+      state = relatedState,
+      currentVideoId = playerState.currentVideoId,
+      onDismiss = { showRelatedSheet = false },
+      onRetry = { viewModel.loadRelated(force = true) },
+      onTrackClick = { track, list -> viewModel.playTrack(track, list) },
+      onCardClick = { card -> viewModel.playCard(card) },
     )
   }
 }

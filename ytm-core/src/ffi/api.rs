@@ -5,21 +5,29 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::runtime::Runtime;
 
+use crate::audio::limiter::Limiter;
+use crate::audio::reverb::{Reverb, ReverbParams, RoomSize};
+use crate::audio::spectrum::{Bars, BARS, Spectrum};
+use crate::audio::tempo::Speed;
 use crate::core::backend::Backend;
 use crate::core::ytmapi::Api;
 use crate::core::{i18n, jsc, link, locale};
 use crate::ffi::callbacks::{EventListener, SecretStore};
 use crate::ffi::types::*;
+use crate::history::HistoryStore;
+use crate::lyrics_cache::LyricsCache;
+use crate::offline_playlists::OfflinePlaylists;
 use crate::platform::{
     clock::ClockInfo,
     proxy::{BotCheck, HttpConfig},
     vault::Vault,
 };
+use crate::ratings::RatingStore;
 
 fn catch<T>(f: impl FnOnce() -> Result<T, CoreError>) -> Result<T, CoreError> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|payload| {
@@ -43,6 +51,31 @@ fn map_err(e: anyhow::Error) -> CoreError {
     }
 }
 
+struct SpectrumState {
+    rate: u32,
+    channels: u16,
+    spectrum: Spectrum,
+    bars: Bars,
+}
+
+impl SpectrumState {
+    fn new(rate: u32, channels: u16) -> Self {
+        Self {
+            rate,
+            channels,
+            spectrum: Spectrum::new(rate, channels),
+            bars: std::array::from_fn(|_| AtomicU32::new(0)),
+        }
+    }
+
+    fn values(&self) -> Vec<f32> {
+        self.bars
+            .iter()
+            .map(|b| f32::from_bits(b.load(Ordering::Relaxed)))
+            .collect()
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct CoreHandle {
     rt: Runtime,
@@ -54,6 +87,13 @@ pub struct CoreHandle {
     clock: RwLock<ClockInfo>,
     cookie: Mutex<Option<String>>,
     epoch: AtomicU64,
+    lyrics_cache: LyricsCache,
+    history: HistoryStore,
+    offline: OfflinePlaylists,
+    ratings: RatingStore,
+    tempo: Arc<Speed>,
+    tempo_semitones: AtomicI32,
+    spectrum: Mutex<Option<SpectrumState>>,
 }
 
 #[uniffi::export]
@@ -99,6 +139,11 @@ impl CoreHandle {
             let solver = Arc::new(jsc::Solver::new(&data_dir));
             let clock = ClockInfo::new(config.tz_name, config.utc_offset_minutes);
 
+            let lyrics_cache = LyricsCache::new(data_dir.join("lyrics_cache"));
+            let history = HistoryStore::new(&data_dir);
+            let offline = OfflinePlaylists::new(&data_dir);
+            let ratings = RatingStore::new(&data_dir);
+
             let api = Arc::new(Api::new(
                 &data_dir,
                 http_client,
@@ -127,6 +172,13 @@ impl CoreHandle {
                 clock: RwLock::new(clock),
                 cookie: Mutex::new(stored_cookie),
                 epoch: AtomicU64::new(1),
+                lyrics_cache,
+                history,
+                offline,
+                ratings,
+                tempo: Arc::new(Speed::default()),
+                tempo_semitones: AtomicI32::new(0),
+                spectrum: Mutex::new(None),
             }))
         })
     }
@@ -356,9 +408,12 @@ impl CoreHandle {
     /// Blocking; invoke on `Dispatchers.IO`.
     pub fn open_collection(&self, browse_id: String) -> Result<CollectionDetail, CoreError> {
         catch(|| {
-            self.rt
+            let detail = self
+                .rt
                 .block_on(self.backend.open_collection(&browse_id))
-                .map_err(map_err)
+                .map_err(map_err)?;
+            self.offline.save(&detail);
+            Ok(detail)
         })
     }
 
@@ -392,15 +447,54 @@ impl CoreHandle {
         duration_secs: Option<u32>,
     ) -> Result<Option<LyricsResult>, CoreError> {
         catch(|| {
-            self.rt
-                .block_on(self.backend.fetch_lyrics(
-                    &video_id,
-                    &title,
-                    &artist,
-                    album.as_deref(),
-                    duration_secs,
-                ))
-                .map_err(map_err)
+            if let Some(hit) = self.lyrics_cache.load(&video_id) {
+                return Ok(hit);
+            }
+            let result = fetch_lyrics_network(
+                self,
+                &video_id,
+                &title,
+                &artist,
+                album.as_deref(),
+                duration_secs,
+            )?;
+            self.lyrics_cache.store(&video_id, &result);
+            Ok(result)
+        })
+    }
+
+    /// Fetches lyrics bypassing the local cache, then refreshes the cached entry.
+    pub fn fetch_lyrics_uncached(
+        &self,
+        video_id: String,
+        title: String,
+        artist: String,
+        album: Option<String>,
+        duration_secs: Option<u32>,
+    ) -> Result<Option<LyricsResult>, CoreError> {
+        catch(|| {
+            let result = fetch_lyrics_network(
+                self,
+                &video_id,
+                &title,
+                &artist,
+                album.as_deref(),
+                duration_secs,
+            )?;
+            self.lyrics_cache.store(&video_id, &result);
+            Ok(result)
+        })
+    }
+
+    /// Returns cached lyrics from the phone without any network request.
+    pub fn cached_lyrics(&self, video_id: String) -> Result<Option<LyricsResult>, CoreError> {
+        catch(|| Ok(self.lyrics_cache.load(&video_id).flatten()))
+    }
+
+    pub fn clear_lyrics_cache(&self) -> Result<(), CoreError> {
+        catch(|| {
+            self.lyrics_cache.clear();
+            Ok(())
         })
     }
 
@@ -425,5 +519,401 @@ impl CoreHandle {
                 .block_on(self.backend.resolve_audio(&video_id, quality))
                 .map_err(map_err)
         })
+    }
+
+    /// Records a play in the on-device listening history.
+    pub fn record_play(&self, track: Track) -> Result<(), CoreError> {
+        catch(|| {
+            self.history
+                .record(&track, crate::core::unix_ms() as i64)
+                .map_err(|e| CoreError::Storage {
+                    detail: format!("{e:#}"),
+                })
+        })
+    }
+
+    pub fn history_entries(&self, limit: u32) -> Result<Vec<HistoryEntry>, CoreError> {
+        catch(|| Ok(self.history.list(limit)))
+    }
+
+    pub fn remove_history_entry(&self, video_id: String) -> Result<(), CoreError> {
+        catch(|| {
+            self.history.remove(&video_id);
+            Ok(())
+        })
+    }
+
+    pub fn clear_history(&self) -> Result<(), CoreError> {
+        catch(|| {
+            self.history.clear();
+            Ok(())
+        })
+    }
+
+    /// Resolves an external music link (Spotify, Deezer, Tidal, SoundCloud, Apple Music,
+    /// Bandcamp) into YouTube Music search results. Blocking; call on `Dispatchers.IO`.
+    pub fn resolve_external_link(
+        &self,
+        service: String,
+        kind: String,
+        url: String,
+    ) -> Result<Vec<Track>, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.resolve_external_link(&service, &kind, &url))
+                .map_err(map_err)
+        })
+    }
+
+    /// Stores a like/dislike locally and syncs it to YouTube Music when signed in.
+    pub fn rate_song(&self, video_id: String, rating: SongRating) -> Result<(), CoreError> {
+        catch(|| {
+            self.ratings.set(&video_id, rating);
+            let signed_in = self
+                .cookie
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some();
+            if signed_in {
+                if let Err(e) = self.rt.block_on(self.backend.set_rating(&video_id, rating)) {
+                    log::warn!("rating sync failed for {video_id}: {e:#}");
+                }
+            }
+            Ok(())
+        })
+    }
+
+    pub fn song_rating(&self, video_id: String) -> Result<SongRating, CoreError> {
+        catch(|| Ok(self.ratings.get(&video_id)))
+    }
+
+    pub fn liked_song_ids(&self) -> Result<Vec<String>, CoreError> {
+        catch(|| Ok(self.ratings.liked_ids()))
+    }
+
+    /// Dithered shuffle: spreads artists and albums so songs do not clump.
+    pub fn shuffle_tracks(
+        &self,
+        tracks: Vec<Track>,
+        current_video_id: Option<String>,
+    ) -> Result<Vec<Track>, CoreError> {
+        catch(|| {
+            let current = current_video_id
+                .as_deref()
+                .and_then(|id| tracks.iter().find(|t| t.video_id == id).cloned());
+            Ok(crate::shuffle::shuffle_tracks(tracks, current.as_ref()))
+        })
+    }
+
+    /// Fetches related songs, radio queue, and recommendation shelves for a song.
+    /// Blocking; call on `Dispatchers.IO`.
+    pub fn related_shelves(&self, video_id: String) -> Result<Vec<Shelf>, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(self.backend.related_shelves(&video_id))
+                .map_err(map_err)
+        })
+    }
+
+    pub fn offline_playlists(&self) -> Result<Vec<CollectionDetail>, CoreError> {
+        catch(|| Ok(self.offline.list()))
+    }
+
+    pub fn remove_offline_playlist(&self, id: String) -> Result<(), CoreError> {
+        catch(|| {
+            self.offline.remove(&id);
+            Ok(())
+        })
+    }
+
+    pub fn clear_offline_playlists(&self) -> Result<(), CoreError> {
+        catch(|| {
+            self.offline.clear();
+            Ok(())
+        })
+    }
+
+    pub fn set_tempo(
+        &self,
+        speed: f32,
+        keep_pitch: bool,
+        pitch_semitones: i32,
+    ) -> Result<TempoState, CoreError> {
+        catch(|| {
+            let semitones = pitch_semitones.clamp(-12, 12);
+            self.tempo.set(speed);
+            self.tempo.set_keep_pitch(keep_pitch);
+            self.tempo.set_pitch(semitones);
+            self.tempo_semitones.store(semitones, Ordering::Relaxed);
+            Ok(TempoState {
+                speed: self.tempo.get(),
+                keep_pitch: self.tempo.keeps_pitch(),
+                pitch_semitones: semitones,
+                pitch_ratio: self.tempo.pitch(),
+            })
+        })
+    }
+
+    pub fn tempo_state(&self) -> Result<TempoState, CoreError> {
+        catch(|| {
+            Ok(TempoState {
+                speed: self.tempo.get(),
+                keep_pitch: self.tempo.keeps_pitch(),
+                pitch_semitones: self.tempo_semitones.load(Ordering::Relaxed),
+                pitch_ratio: self.tempo.pitch(),
+            })
+        })
+    }
+
+    pub fn tempo_stages(&self) -> Result<TempoStages, CoreError> {
+        catch(|| {
+            let (stretch, resample) = self.tempo.stages();
+            Ok(TempoStages { stretch, resample })
+        })
+    }
+
+    pub fn tempo_pitch_ratio_for(&self, semitones: i32) -> Result<f32, CoreError> {
+        catch(|| Ok(crate::audio::tempo::pitch_ratio(semitones)))
+    }
+
+    pub fn tempo_lowest_semitones(&self, speed: f32, keep_pitch: bool) -> Result<i32, CoreError> {
+        catch(|| Ok(crate::audio::tempo::lowest_semitones(speed, keep_pitch)))
+    }
+
+    /// Pushes interleaved PCM samples through the spectrum analyzer and returns 24 bars.
+    pub fn push_spectrum(
+        &self,
+        sample_rate: u32,
+        channels: u32,
+        samples: Vec<f32>,
+    ) -> Result<Vec<f32>, CoreError> {
+        catch(|| {
+            let rate = sample_rate.max(8000);
+            let ch = channels.clamp(1, 8) as u16;
+            let mut guard = self.spectrum.lock().unwrap_or_else(|e| e.into_inner());
+            let needs_new = !matches!(guard.as_ref(), Some(s) if s.rate == rate && s.channels == ch);
+            if needs_new {
+                *guard = Some(SpectrumState::new(rate, ch));
+            }
+            let Some(state) = guard.as_mut() else {
+                return Ok(vec![0.0; BARS]);
+            };
+            for sample in samples {
+                state.spectrum.push(sample, &state.bars);
+            }
+            Ok(state.values())
+        })
+    }
+}
+
+fn fetch_lyrics_network(
+    handle: &CoreHandle,
+    video_id: &str,
+    title: &str,
+    artist: &str,
+    album: Option<&str>,
+    duration_secs: Option<u32>,
+) -> Result<Option<LyricsResult>, CoreError> {
+    handle
+        .rt
+        .block_on(handle.backend.fetch_lyrics(
+            video_id,
+            title,
+            artist,
+            album,
+            duration_secs,
+        ))
+        .map_err(map_err)
+}
+
+/// Stateful brick-wall limiter exposed to Kotlin (`process_interleaved`).
+#[derive(uniffi::Object)]
+pub struct AudioLimiter {
+    on: Arc<AtomicBool>,
+    channels: usize,
+    inner: Mutex<Limiter>,
+}
+
+#[uniffi::export]
+impl AudioLimiter {
+    #[uniffi::constructor]
+    pub fn new(sample_rate: u32, channels: u32) -> Arc<Self> {
+        let on = Arc::new(AtomicBool::new(true));
+        let ch = channels.clamp(1, 8) as u16;
+        let inner = Limiter::new(on.clone(), sample_rate.max(8000), ch);
+        Arc::new(Self {
+            on,
+            channels: ch as usize,
+            inner: Mutex::new(inner),
+        })
+    }
+
+    pub fn set_enabled(&self, enabled: bool) {
+        self.on.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.on.load(Ordering::Relaxed)
+    }
+
+    pub fn boost(&self) {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .boost();
+    }
+
+    pub fn process_interleaved(&self, samples: Vec<f32>) -> Vec<f32> {
+        let mut limiter = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let channels = self.channels.max(1);
+        samples
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| limiter.process(s, i % channels))
+            .collect()
+    }
+}
+
+/// Stateful Freeverb reverb exposed to Kotlin (`process_interleaved`).
+#[derive(uniffi::Object)]
+pub struct AudioReverb {
+    params: Arc<ReverbParams>,
+    inner: Mutex<Reverb>,
+}
+
+#[uniffi::export]
+impl AudioReverb {
+    #[uniffi::constructor]
+    pub fn new(sample_rate: u32) -> Arc<Self> {
+        let params = Arc::new(ReverbParams::default());
+        let inner = Reverb::new(params.clone(), sample_rate.max(8000));
+        Arc::new(Self {
+            params,
+            inner: Mutex::new(inner),
+        })
+    }
+
+    pub fn set_params(&self, amount: u32, room: ReverbRoom) {
+        let room = match room {
+            ReverbRoom::Room => RoomSize::Room,
+            ReverbRoom::Hall => RoomSize::Hall,
+            ReverbRoom::BigHall => RoomSize::BigHall,
+        };
+        self.params.set(amount.min(100) as u8, room);
+    }
+
+    pub fn process_interleaved(&self, samples: Vec<f32>) -> Vec<f32> {
+        let mut out = samples;
+        let mut reverb = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut i = 0usize;
+        while i + 1 < out.len() {
+            let mut frame = [out[i], out[i + 1]];
+            reverb.process(&mut frame);
+            out[i] = frame[0];
+            out[i + 1] = frame[1];
+            i += 2;
+        }
+        if i < out.len() {
+            let mut frame = [out[i]];
+            reverb.process(&mut frame);
+            out[i] = frame[0];
+        }
+        out
+    }
+}
+
+/// Playback speed/pitch control exposed to Kotlin.
+#[derive(uniffi::Object)]
+pub struct TempoControl {
+    speed: Speed,
+}
+
+#[uniffi::export]
+impl TempoControl {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            speed: Speed::default(),
+        })
+    }
+
+    pub fn set_speed(&self, speed: f32) {
+        self.speed.set(speed);
+    }
+
+    pub fn speed(&self) -> f32 {
+        self.speed.get()
+    }
+
+    pub fn set_keep_pitch(&self, keep: bool) {
+        self.speed.set_keep_pitch(keep);
+    }
+
+    pub fn keep_pitch(&self) -> bool {
+        self.speed.keeps_pitch()
+    }
+
+    pub fn set_pitch_semitones(&self, semitones: i32) {
+        self.speed.set_pitch(semitones);
+    }
+
+    pub fn pitch_ratio(&self) -> f32 {
+        self.speed.pitch()
+    }
+
+    pub fn stages(&self) -> TempoStages {
+        let (stretch, resample) = self.speed.stages();
+        TempoStages { stretch, resample }
+    }
+
+    pub fn pitch_ratio_for(&self, semitones: i32) -> f32 {
+        crate::audio::tempo::pitch_ratio(semitones)
+    }
+
+    pub fn lowest_semitones(&self, speed: f32, keep_pitch: bool) -> i32 {
+        crate::audio::tempo::lowest_semitones(speed, keep_pitch)
+    }
+
+    pub fn resample(&self, samples: Vec<f32>, channels: u32, ratio: f32) -> Vec<f32> {
+        crate::audio::tempo::resample_interleaved(&samples, channels as u16, ratio)
+    }
+}
+
+/// 24-band spectrum analyzer exposed to Kotlin.
+#[derive(uniffi::Object)]
+pub struct SpectrumAnalyzer {
+    inner: Mutex<Spectrum>,
+    bars: Bars,
+}
+
+#[uniffi::export]
+impl SpectrumAnalyzer {
+    #[uniffi::constructor]
+    pub fn new(sample_rate: u32, channels: u32) -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(Spectrum::new(
+                sample_rate.max(8000),
+                channels.clamp(1, 8) as u16,
+            )),
+            bars: std::array::from_fn(|_| AtomicU32::new(0)),
+        })
+    }
+
+    pub fn push(&self, samples: Vec<f32>) -> Vec<f32> {
+        let mut spectrum = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        for sample in samples {
+            spectrum.push(sample, &self.bars);
+        }
+        self.bars
+            .iter()
+            .map(|b| f32::from_bits(b.load(Ordering::Relaxed)))
+            .collect()
+    }
+
+    pub fn bars(&self) -> Vec<f32> {
+        self.bars
+            .iter()
+            .map(|b| f32::from_bits(b.load(Ordering::Relaxed)))
+            .collect()
     }
 }

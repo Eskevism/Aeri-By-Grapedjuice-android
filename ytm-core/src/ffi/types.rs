@@ -1,6 +1,8 @@
 //! UniFFI records and enums shared between `ytm-core` (Rust) and Android (Kotlin).
 //!
 //! Deliberately avoids any desktop types (`egui::Rect`, `std::process::Child`, etc.).
+//! Error variants use `detail` instead of `message` so they do not clash with
+//! Kotlin's `Throwable.message`.
 
 #[derive(Debug, Clone, uniffi::Error, thiserror::Error)]
 pub enum CoreError {
@@ -80,7 +82,7 @@ pub struct Thumb {
     pub crop: Option<CropRect>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct Track {
     pub video_id: String,
     pub title: String,
@@ -94,14 +96,14 @@ pub struct Track {
     pub is_video: bool,
 }
 
-#[derive(Debug, Clone, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum, serde::Serialize, serde::Deserialize)]
 pub enum LinkTarget {
     Album { browse_id: String },
     Artist { browse_id: String },
     Playlist { playlist_id: String },
 }
 
-#[derive(Debug, Clone, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ParsedLink {
     Song {
         id: String,
@@ -114,9 +116,20 @@ pub enum ParsedLink {
     Resolve {
         url: String,
     },
+    /// External link whose title is known: search YouTube Music for `query`.
+    Search {
+        query: String,
+        service: String,
+    },
+    /// External link that needs a metadata lookup before searching.
+    External {
+        service: String,
+        kind: String,
+        url: String,
+    },
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct Card {
     pub title: String,
     pub subtitle: String,
@@ -178,14 +191,14 @@ pub struct LibraryPage {
     pub artists: Vec<Card>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, serde::Serialize, serde::Deserialize)]
 pub enum CollectionKind {
     Playlist,
     Album,
     Artist,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct CollectionDetail {
     pub id: String,
     pub kind: CollectionKind,
@@ -209,14 +222,14 @@ pub struct ArtistPage {
     pub similar_artists: Vec<Card>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, serde::Serialize, serde::Deserialize)]
 pub enum LyricsSync {
     None,
     Line,
     Word,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct LyricLine {
     pub start_ms: i32,
     pub end_ms: i32,
@@ -224,7 +237,7 @@ pub struct LyricLine {
     pub instrumental: bool,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct LyricsResult {
     pub provider_name: String,
     pub sync: LyricsSync,
@@ -259,4 +272,50 @@ pub enum CoreEvent {
     VisionOsHlsSticky { enabled: bool },
     RateLimited { retry_after_secs: u32 },
     ErrorNotice { message: String },
+}
+
+/// Local like/dislike rating for a song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SongRating {
+    None,
+    Like,
+    Dislike,
+}
+
+/// A played song in the on-device listening history.
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct HistoryEntry {
+    pub video_id: String,
+    pub title: String,
+    pub artist: String,
+    pub artist_id: Option<String>,
+    pub album: Option<String>,
+    pub duration_secs: Option<u32>,
+    pub thumbnail_url: Option<String>,
+    pub played_at_ms: i64,
+    pub play_count: u32,
+}
+
+/// Reverb room size shared between Rust DSP and Android.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ReverbRoom {
+    Room,
+    Hall,
+    BigHall,
+}
+
+/// Playback speed/pitch state reported to Android.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TempoState {
+    pub speed: f32,
+    pub keep_pitch: bool,
+    pub pitch_semitones: i32,
+    pub pitch_ratio: f32,
+}
+
+/// The stretch/resample stages the speed setting is split into.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TempoStages {
+    pub stretch: f32,
+    pub resample: f32,
 }

@@ -83,6 +83,8 @@ sealed class ParsedLink {
   data class Song(var id: String, var list: String?, var startSecs: UInt?) : ParsedLink()
   data class Page(var target: LinkTarget) : ParsedLink()
   data class Resolve(var url: String) : ParsedLink()
+  data class Search(var query: String, var service: String) : ParsedLink()
+  data class External(var service: String, var kind: String, var url: String) : ParsedLink()
 }
 
 data class Card(
@@ -212,6 +214,42 @@ sealed class CoreEvent {
   data class ErrorNotice(var message: String) : CoreEvent()
 }
 
+enum class SongRating {
+  NONE,
+  LIKE,
+  DISLIKE,
+}
+
+data class HistoryEntry(
+  var videoId: String,
+  var title: String,
+  var artist: String,
+  var artistId: String?,
+  var album: String?,
+  var durationSecs: UInt?,
+  var thumbnailUrl: String?,
+  var playedAtMs: Long,
+  var playCount: UInt,
+)
+
+enum class ReverbRoom {
+  ROOM,
+  HALL,
+  BIG_HALL,
+}
+
+data class TempoState(
+  var speed: Float,
+  var keepPitch: Boolean,
+  var pitchSemitones: Int,
+  var pitchRatio: Float,
+)
+
+data class TempoStages(
+  var stretch: Float,
+  var resample: Float,
+)
+
 interface SecretStore {
   fun getSecret(key: String): String?
   fun setSecret(key: String, value: String): Boolean
@@ -262,6 +300,68 @@ class CoreHandle(
   ): LyricsResult? = error("UniFFI stub")
   fun skipSegments(videoId: String): List<SkipSegment> = error("UniFFI stub")
   fun resolveAudio(videoId: String, quality: AudioQualityPref): ResolvedAudio = error("UniFFI stub")
+  fun fetchLyricsUncached(
+    videoId: String,
+    title: String,
+    artist: String,
+    album: String?,
+    durationSecs: UInt?,
+  ): LyricsResult? = error("UniFFI stub")
+  fun cachedLyrics(videoId: String): LyricsResult? = error("UniFFI stub")
+  fun clearLyricsCache(): Unit = error("UniFFI stub")
+  fun recordPlay(track: Track): Unit = error("UniFFI stub")
+  fun historyEntries(limit: UInt): List<HistoryEntry> = error("UniFFI stub")
+  fun removeHistoryEntry(videoId: String): Unit = error("UniFFI stub")
+  fun clearHistory(): Unit = error("UniFFI stub")
+  fun resolveExternalLink(service: String, kind: String, url: String): List<Track> = error("UniFFI stub")
+  fun rateSong(videoId: String, rating: SongRating): Unit = error("UniFFI stub")
+  fun songRating(videoId: String): SongRating = error("UniFFI stub")
+  fun likedSongIds(): List<String> = error("UniFFI stub")
+  fun shuffleTracks(tracks: List<Track>, currentVideoId: String?): List<Track> = error("UniFFI stub")
+  fun relatedShelves(videoId: String): List<Shelf> = error("UniFFI stub")
+  fun offlinePlaylists(): List<CollectionDetail> = error("UniFFI stub")
+  fun removeOfflinePlaylist(id: String): Unit = error("UniFFI stub")
+  fun clearOfflinePlaylists(): Unit = error("UniFFI stub")
+  fun setTempo(speed: Float, keepPitch: Boolean, pitchSemitones: Int): TempoState = error("UniFFI stub")
+  fun tempoState(): TempoState = error("UniFFI stub")
+  fun tempoStages(): TempoStages = error("UniFFI stub")
+  fun tempoPitchRatioFor(semitones: Int): Float = error("UniFFI stub")
+  fun tempoLowestSemitones(speed: Float, keepPitch: Boolean): Int = error("UniFFI stub")
+  fun pushSpectrum(sampleRate: UInt, channels: UInt, samples: List<Float>): List<Float> = error("UniFFI stub")
 
+  override fun close() {}
+}
+
+class AudioLimiter(sampleRate: UInt, channels: UInt) : AutoCloseable {
+  fun setEnabled(enabled: Boolean): Unit = error("UniFFI stub")
+  fun isEnabled(): Boolean = error("UniFFI stub")
+  fun boost(): Unit = error("UniFFI stub")
+  fun processInterleaved(samples: List<Float>): List<Float> = error("UniFFI stub")
+  override fun close() {}
+}
+
+class AudioReverb(sampleRate: UInt) : AutoCloseable {
+  fun setParams(amount: UInt, room: ReverbRoom): Unit = error("UniFFI stub")
+  fun processInterleaved(samples: List<Float>): List<Float> = error("UniFFI stub")
+  override fun close() {}
+}
+
+class TempoControl() : AutoCloseable {
+  fun setSpeed(speed: Float): Unit = error("UniFFI stub")
+  fun speed(): Float = error("UniFFI stub")
+  fun setKeepPitch(keep: Boolean): Unit = error("UniFFI stub")
+  fun keepPitch(): Boolean = error("UniFFI stub")
+  fun setPitchSemitones(semitones: Int): Unit = error("UniFFI stub")
+  fun pitchRatio(): Float = error("UniFFI stub")
+  fun stages(): TempoStages = error("UniFFI stub")
+  fun pitchRatioFor(semitones: Int): Float = error("UniFFI stub")
+  fun lowestSemitones(speed: Float, keepPitch: Boolean): Int = error("UniFFI stub")
+  fun resample(samples: List<Float>, channels: UInt, ratio: Float): List<Float> = error("UniFFI stub")
+  override fun close() {}
+}
+
+class SpectrumAnalyzer(sampleRate: UInt, channels: UInt) : AutoCloseable {
+  fun push(samples: List<Float>): List<Float> = error("UniFFI stub")
+  fun bars(): List<Float> = error("UniFFI stub")
   override fun close() {}
 }

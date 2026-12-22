@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import uniffi.ytm_core.ArtistPage
+import uniffi.ytm_core.AudioLimiter
 import uniffi.ytm_core.AudioQualityPref
+import uniffi.ytm_core.AudioReverb
 import uniffi.ytm_core.CollectionDetail
 import uniffi.ytm_core.CoreConfig
 import uniffi.ytm_core.CoreEvent
@@ -20,13 +22,18 @@ import uniffi.ytm_core.CoreHandle
 import uniffi.ytm_core.CoreStatus
 import uniffi.ytm_core.EventListener
 import uniffi.ytm_core.ExplorePage
+import uniffi.ytm_core.HistoryEntry
 import uniffi.ytm_core.LibraryPage
 import uniffi.ytm_core.LyricsResult
 import uniffi.ytm_core.ParsedLink
 import uniffi.ytm_core.ResolvedAudio
+import uniffi.ytm_core.ReverbRoom
 import uniffi.ytm_core.Shelf
 import uniffi.ytm_core.SkipSegment
+import uniffi.ytm_core.SongRating
 import uniffi.ytm_core.StreamOrigin
+import uniffi.ytm_core.TempoControl
+import uniffi.ytm_core.TempoState
 import uniffi.ytm_core.Track
 import java.io.File
 import java.util.TimeZone
@@ -217,6 +224,168 @@ class CoreRepository(context: Context) : EventListener {
       .recoverCatching { throw friendlyError(it) }
   }
 
+  suspend fun fetchLyricsFresh(
+    videoId: String,
+    title: String,
+    artist: String,
+    album: String?,
+    durationSecs: UInt?,
+  ): Result<LyricsResult?> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.fetchLyricsUncached(videoId, title, artist, album, durationSecs) }
+      .recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun cachedLyrics(videoId: String): LyricsResult? = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext null
+    runCatching { core.cachedLyrics(videoId) }.getOrNull()
+  }
+
+  suspend fun clearLyricsCache(): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.clearLyricsCache() }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun recordPlay(track: Track): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.recordPlay(track) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun loadHistory(limit: UInt = 100u): Result<List<HistoryEntry>> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.success(emptyList())
+      runCatching { core.historyEntries(limit) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun removeHistoryEntry(videoId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.removeHistoryEntry(videoId) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun clearHistory(): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.clearHistory() }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun resolveExternalLink(
+    service: String,
+    kind: String,
+    url: String,
+  ): Result<List<Track>> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.resolveExternalLink(service, kind, url) }
+      .recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun rateSong(videoId: String, rating: SongRating): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.rateSong(videoId, rating) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun songRating(videoId: String): Result<SongRating> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.success(SongRating.NONE)
+    runCatching { core.songRating(videoId) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  fun shuffleTracks(tracks: List<Track>, currentVideoId: String?): List<Track> {
+    if (tracks.size <= 1) return tracks
+    val core = handle ?: return tracks
+    return runCatching { core.shuffleTracks(tracks, currentVideoId) }.getOrDefault(tracks)
+  }
+
+  suspend fun relatedShelves(videoId: String): Result<List<Shelf>> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.relatedShelves(videoId) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun offlinePlaylists(): Result<List<CollectionDetail>> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.success(emptyList())
+      runCatching { core.offlinePlaylists() }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun removeOfflinePlaylist(id: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.removeOfflinePlaylist(id) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun clearOfflinePlaylists(): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.clearOfflinePlaylists() }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun setTempo(
+    speed: Float,
+    keepPitch: Boolean,
+    semitones: Int,
+  ): Result<TempoState> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.setTempo(speed, keepPitch, semitones) }
+      .recoverCatching { throw friendlyError(it) }
+  }
+
+  private var limiter: AudioLimiter? = null
+  private var limiterRate: UInt = 0u
+  private var limiterChannels: UInt = 0u
+  private var reverb: AudioReverb? = null
+  private var reverbRate: UInt = 0u
+  private var tempoControl: TempoControl? = null
+
+  /** Native Rust limiter wrapper (offline / reference processing). */
+  fun processLimiter(
+    samples: FloatArray,
+    sampleRate: UInt = 48_000u,
+    channels: UInt = 2u,
+  ): FloatArray {
+    return runCatching {
+      if (limiter == null || limiterRate != sampleRate || limiterChannels != channels) {
+        limiter?.close()
+        limiter = AudioLimiter(sampleRate, channels)
+        limiterRate = sampleRate
+        limiterChannels = channels
+      }
+      val engine = limiter!!
+      engine.setEnabled(true)
+      engine.processInterleaved(samples.toList()).toFloatArray()
+    }.getOrDefault(samples)
+  }
+
+  /** Native Rust Freeverb wrapper (offline / reference processing). */
+  fun processReverb(
+    amount: UInt,
+    room: ReverbRoom,
+    samples: FloatArray,
+    sampleRate: UInt = 48_000u,
+  ): FloatArray {
+    return runCatching {
+      if (reverb == null || reverbRate != sampleRate) {
+        reverb?.close()
+        reverb = AudioReverb(sampleRate)
+        reverbRate = sampleRate
+      }
+      val engine = reverb!!
+      engine.setParams(amount, room)
+      engine.processInterleaved(samples.toList()).toFloatArray()
+    }.getOrDefault(samples)
+  }
+
+  fun pitchRatioForSemitones(semitones: Int): Float = runCatching {
+    val control = tempoControl ?: TempoControl().also { tempoControl = it }
+    control.pitchRatioFor(semitones)
+  }.getOrDefault(1f)
+
+  suspend fun analyzeSpectrum(
+    samples: FloatArray,
+    sampleRate: UInt = 48_000u,
+    channels: UInt = 2u,
+  ): FloatArray = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext FloatArray(24)
+    runCatching { core.pushSpectrum(sampleRate, channels, samples.toList()).toFloatArray() }
+      .getOrDefault(FloatArray(24))
+  }
+
   suspend fun fetchSkipSegments(videoId: String): Result<List<SkipSegment>> =
     withContext(Dispatchers.IO) {
       val core = handle ?: return@withContext Result.success(emptyList())
@@ -356,6 +525,12 @@ class CoreRepository(context: Context) : EventListener {
 
   fun close() {
     runCatching { handle?.close() }
+    runCatching { limiter?.close() }
+    runCatching { reverb?.close() }
+    runCatching { tempoControl?.close() }
+    limiter = null
+    reverb = null
+    tempoControl = null
     handle = null
   }
 

@@ -22,12 +22,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -40,6 +42,10 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -73,10 +79,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.playback.AudioFxStore
 import com.example.ui.LyricsUiState
 import com.example.ui.PlayerUiState
+import com.example.ui.RelatedUiState
 import com.example.ui.RepeatMode
+import uniffi.ytm_core.Card
 import uniffi.ytm_core.LyricsSync
+import uniffi.ytm_core.SongRating
+import uniffi.ytm_core.Track
 
 fun formatMillis(ms: Long): String {
   val totalSecs = (ms.coerceAtLeast(0L) / 1000L).toInt()
@@ -91,6 +103,7 @@ fun formatMillis(ms: Long): String {
 fun NowPlayingSheet(
   state: PlayerUiState,
   lyricsState: LyricsUiState,
+  rating: SongRating,
   onDismiss: () -> Unit,
   onTogglePlay: () -> Unit,
   onNext: () -> Unit,
@@ -100,10 +113,14 @@ fun NowPlayingSheet(
   onCycleRepeat: () -> Unit,
   onRetryLyrics: () -> Unit,
   onOpenQueue: () -> Unit,
+  onToggleLike: () -> Unit,
+  onToggleDislike: () -> Unit,
+  onOpenRelated: () -> Unit,
   onArtistClick: (artistId: String?, artistName: String) -> Unit,
   onOpenAudioFx: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val spectrum by AudioFxStore.spectrum.collectAsStateWithLifecycle()
   var showLyrics by remember { mutableStateOf(false) }
 
   // Smooth slider dragging state so finger scrubbing never fights the timer updates.
@@ -188,6 +205,15 @@ fun NowPlayingSheet(
 
           Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
+              onClick = onOpenRelated,
+              modifier = Modifier.testTag("now_playing_related_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = "Lagu terkait & radio",
+              )
+            }
+            IconButton(
               onClick = onOpenAudioFx,
               modifier = Modifier.testTag("now_playing_eq_button"),
             ) {
@@ -236,14 +262,23 @@ fun NowPlayingSheet(
                   .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
               ) {
-                ArtworkBox(
-                  url = state.artworkUrl,
-                  contentDescription = state.title,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f),
-                  cornerRadiusDp = 24,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  ArtworkBox(
+                    url = state.artworkUrl,
+                    contentDescription = state.title,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .aspectRatio(1f),
+                    cornerRadiusDp = 24,
+                  )
+                  Spacer(Modifier.height(10.dp))
+                  SpectrumVisualizer(
+                    values = spectrum,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .height(42.dp),
+                  )
+                }
               }
             }
           }
@@ -283,7 +318,42 @@ fun NowPlayingSheet(
           )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          IconButton(
+            onClick = onToggleLike,
+            modifier = Modifier.testTag("now_playing_like_button"),
+          ) {
+            Icon(
+              imageVector = if (rating == SongRating.LIKE) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+              contentDescription = "Suka",
+              tint = if (rating == SongRating.LIKE) {
+                MaterialTheme.colorScheme.primary
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            )
+          }
+          IconButton(
+            onClick = onToggleDislike,
+            modifier = Modifier.testTag("now_playing_dislike_button"),
+          ) {
+            Icon(
+              imageVector = if (rating == SongRating.DISLIKE) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+              contentDescription = "Tidak suka",
+              tint = if (rating == SongRating.DISLIKE) {
+                MaterialTheme.colorScheme.primary
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            )
+          }
+        }
+
+        Spacer(Modifier.height(6.dp))
 
         // Smooth Seek Bar Slider
         Slider(
@@ -757,6 +827,144 @@ fun QueueSheet(
                   tint = MaterialTheme.colorScheme.onSurfaceVariant,
                   modifier = Modifier.size(18.dp),
                 )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RelatedSheet(
+  state: RelatedUiState,
+  currentVideoId: String?,
+  onDismiss: () -> Unit,
+  onRetry: () -> Unit,
+  onTrackClick: (Track, List<Track>) -> Unit,
+  onCardClick: (Card) -> Unit,
+) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surface,
+    modifier = Modifier.testTag("related_sheet"),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(bottom = 16.dp),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Lagu Terkait & Radio",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+        )
+        IconButton(onClick = onDismiss) {
+          Icon(Icons.Filled.Close, contentDescription = "Tutup lagu terkait")
+        }
+      }
+      when (state) {
+        RelatedUiState.Idle, is RelatedUiState.Loading -> {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(36.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+          }
+        }
+
+        is RelatedUiState.Empty -> {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(32.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = "Belum ada lagu terkait untuk lagu ini.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+
+        is RelatedUiState.Error -> {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = state.message,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.error,
+              textAlign = TextAlign.Center,
+            )
+            TextButton(onClick = onRetry) {
+              Text("Coba Lagi")
+            }
+          }
+        }
+
+        is RelatedUiState.Success -> {
+          val allTracks = state.shelves.flatMap { it.tracks }
+          LazyColumn(
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.height(460.dp),
+          ) {
+            state.shelves.forEachIndexed { shelfIndex, shelf ->
+              item(key = "related_header_$shelfIndex") {
+                Text(
+                  text = shelf.title,
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                )
+              }
+              if (shelf.tracks.isNotEmpty()) {
+                itemsIndexed(
+                  items = shelf.tracks,
+                  key = { idx, t -> "related_track_${shelfIndex}_${idx}_${t.videoId}" },
+                ) { _, track ->
+                  TrackRow(
+                    track = track,
+                    isCurrent = track.videoId == currentVideoId,
+                    onClick = { onTrackClick(track, allTracks) },
+                  )
+                }
+              } else if (shelf.cards.isNotEmpty()) {
+                item(key = "related_cards_$shelfIndex") {
+                  LazyRow(
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    itemsIndexed(
+                      items = shelf.cards,
+                      key = { idx, c -> "related_card_${shelfIndex}_${idx}_${c.title}_${c.hashCode()}" },
+                    ) { _, card ->
+                      ShelfCardItem(
+                        card = card,
+                        isCurrent = card.videoId != null && card.videoId == currentVideoId,
+                        onClick = { onCardClick(card) },
+                      )
+                    }
+                  }
+                }
               }
             }
           }

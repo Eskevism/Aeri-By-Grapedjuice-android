@@ -22,7 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QueueMusic
@@ -37,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,18 +53,29 @@ import androidx.compose.ui.unit.dp
 import com.example.core.CoreState
 import com.example.ui.LibraryUiState
 import uniffi.ytm_core.Card
+import uniffi.ytm_core.CollectionDetail
+import uniffi.ytm_core.HistoryEntry
 import uniffi.ytm_core.LinkTarget
+import uniffi.ytm_core.Track
 
 @Composable
 fun LibraryScreen(
   coreState: CoreState,
   libraryState: LibraryUiState,
   hasSavedSession: Boolean,
+  currentVideoId: String?,
+  history: List<HistoryEntry>,
+  offlinePlaylists: List<CollectionDetail>,
   onSignInClick: () -> Unit,
   onLogoutClick: () -> Unit,
   onRefresh: () -> Unit,
   onCardClick: (Card) -> Unit,
   onLikedSongsClick: () -> Unit,
+  onHistoryEntryClick: (HistoryEntry) -> Unit,
+  onRemoveHistoryEntry: (String) -> Unit,
+  onClearHistory: () -> Unit,
+  onOfflinePlaylistClick: (CollectionDetail) -> Unit,
+  onRemoveOfflinePlaylist: (String) -> Unit,
 ) {
   LazyColumn(
     modifier = Modifier
@@ -171,6 +186,123 @@ fun LibraryScreen(
             ) {
               Text("Masuk")
             }
+          }
+        }
+      }
+    }
+
+    if (history.isNotEmpty()) {
+      item(key = "history_header") {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          SectionTitle(icon = Icons.Filled.History, title = "Riwayat Pemutaran")
+          TextButton(
+            onClick = onClearHistory,
+            modifier = Modifier.testTag("history_clear_button"),
+          ) {
+            Text("Hapus semua")
+          }
+        }
+      }
+      items(history, key = { "history_${it.videoId}" }) { entry ->
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TrackRow(
+            track = historyEntryToTrack(entry),
+            isCurrent = entry.videoId == currentVideoId,
+            onClick = { onHistoryEntryClick(entry) },
+            modifier = Modifier.weight(1f),
+          )
+          IconButton(
+            onClick = { onRemoveHistoryEntry(entry.videoId) },
+            modifier = Modifier.testTag("history_remove_${entry.videoId}"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Delete,
+              contentDescription = "Hapus dari riwayat",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+
+    if (offlinePlaylists.isNotEmpty()) {
+      item(key = "offline_header") {
+        SectionTitle(
+          icon = Icons.Filled.DownloadForOffline,
+          title = "Playlist Tersimpan (Offline)",
+        )
+      }
+      items(offlinePlaylists, key = { "offline_${it.id}" }) { detail ->
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(14.dp))
+              .clickable { onOfflinePlaylistClick(detail) }
+              .testTag("offline_playlist_${detail.id}"),
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              ArtworkBox(
+                url = detail.thumbnailUrl,
+                contentDescription = detail.title,
+                modifier = Modifier.size(52.dp),
+                cornerRadiusDp = 10,
+              )
+              Spacer(Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = detail.title,
+                  style = MaterialTheme.typography.bodyLarge,
+                  fontWeight = FontWeight.Medium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = if (detail.subtitle.isNotBlank()) {
+                    "${detail.tracks.size} lagu · ${detail.subtitle}"
+                  } else {
+                    "${detail.tracks.size} lagu"
+                  },
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+          IconButton(
+            onClick = { onRemoveOfflinePlaylist(detail.id) },
+            modifier = Modifier.testTag("offline_remove_${detail.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Delete,
+              contentDescription = "Hapus playlist tersimpan",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
         }
       }
@@ -527,3 +659,16 @@ private fun ArtistCircleCard(
     )
   }
 }
+
+private fun historyEntryToTrack(entry: HistoryEntry): Track = Track(
+  videoId = entry.videoId,
+  title = entry.title,
+  artist = entry.artist.ifBlank { "YouTube Music" },
+  artistId = entry.artistId,
+  album = entry.album,
+  albumId = null,
+  durationSecs = entry.durationSecs,
+  thumbnailUrl = entry.thumbnailUrl,
+  explicit = false,
+  isVideo = false,
+)

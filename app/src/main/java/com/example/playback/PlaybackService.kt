@@ -5,6 +5,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.ytm_core.SkipSegment
@@ -93,6 +95,7 @@ class PlaybackService : MediaSessionService() {
               startSponsorMonitor()
             } else {
               sponsorMonitorJob?.cancel()
+              AudioFxStore.clearSpectrum()
             }
           }
         })
@@ -100,6 +103,12 @@ class PlaybackService : MediaSessionService() {
 
     exoPlayer = player
     loudnessController.attach(player.audioSessionId)
+    applyPlaybackParameters(AudioFxStore.settings.value)
+    serviceScope.launch {
+      AudioFxStore.settings.collectLatest { settings ->
+        applyPlaybackParameters(settings)
+      }
+    }
 
     val sessionPlayer = object : ForwardingPlayer(player) {
       override fun getAvailableCommands(): Player.Commands {
@@ -147,6 +156,14 @@ class PlaybackService : MediaSessionService() {
     } else {
       loudnessController.applyLoudnessDb(null)
     }
+  }
+
+  private fun applyPlaybackParameters(s: AudioFxSettings) {
+    val player = exoPlayer ?: return
+    val speed = s.speed.coerceIn(0.5f, 2.0f)
+    val transpose = Math.pow(10.0, s.pitchSemitones.coerceIn(-12, 12) / 12.0).toFloat()
+    val pitch = (if (s.keepPitch) transpose else transpose * speed).coerceIn(0.1f, 8f)
+    runCatching { player.playbackParameters = PlaybackParameters(speed, pitch) }
   }
 
   private fun loadSkipSegmentsFor(videoId: String?) {

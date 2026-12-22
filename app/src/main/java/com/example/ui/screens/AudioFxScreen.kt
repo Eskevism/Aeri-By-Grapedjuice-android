@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,6 +62,7 @@ import com.example.playback.AudioFxStore
 import com.example.playback.CrossfeedLevel
 import com.example.playback.EQ_PRESETS
 import com.example.playback.EqConstants
+import com.example.playback.ReverbRoomPreset
 import kotlin.math.roundToInt
 
 @Composable
@@ -478,6 +480,211 @@ private fun AudioFxBody(
       }
     }
 
+    // --- Speed, Pitch & Reverb Card ---
+    item(key = "tempo_reverb_card") {
+      Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier.padding(18.dp),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Speed,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Column {
+              Text(
+                text = "Kecepatan, Nada & Reverb",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = "Time-stretch Sonic Media3, transpose, dan reverb ruangan.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+
+          // Playback speed
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Kecepatan Putar",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+              )
+              Text(
+                text = "%.2fx".format(settings.speed),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (settings.speed != 1f) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+              )
+            }
+            Slider(
+              value = settings.speed,
+              onValueChange = { AudioFxStore.setSpeed((it * 20f).roundToInt() / 20f) },
+              valueRange = 0.5f..2.0f,
+              colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+              ),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tempo_speed_slider"),
+            )
+          }
+
+          // Keep pitch switch
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Pertahankan Nada",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+              )
+              Text(
+                text = "Aktif: pitch tetap saat kecepatan berubah. Nonaktif: pitch ikut berubah.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = settings.keepPitch,
+              onCheckedChange = { AudioFxStore.setKeepPitch(it) },
+              colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+              ),
+              modifier = Modifier.testTag("tempo_keep_pitch_switch"),
+            )
+          }
+
+          // Pitch transpose
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Transpose Nada",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+              )
+              Text(
+                text = if (settings.pitchSemitones > 0) {
+                  "+${settings.pitchSemitones} semitone"
+                } else {
+                  "${settings.pitchSemitones} semitone"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (settings.pitchSemitones != 0) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+              )
+            }
+            Slider(
+              value = settings.pitchSemitones.toFloat(),
+              onValueChange = { AudioFxStore.setPitchSemitones(it.roundToInt()) },
+              valueRange = -12f..12f,
+              steps = 23,
+              colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+              ),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tempo_pitch_slider"),
+            )
+          }
+
+          // Reverb amount + room preset
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Reverb Ruangan",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+              )
+              Text(
+                text = "${settings.reverbAmount}%",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (settings.reverbAmount > 0) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+              )
+            }
+            Slider(
+              value = settings.reverbAmount.toFloat(),
+              onValueChange = { AudioFxStore.setReverbAmount(it.roundToInt()) },
+              valueRange = 0f..100f,
+              colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+              ),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("reverb_amount_slider"),
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              ReverbRoomPreset.entries.forEach { room ->
+                val selected = settings.reverbRoom == room
+                FilterChip(
+                  selected = selected,
+                  onClick = { AudioFxStore.setReverbRoom(room) },
+                  label = { Text(room.label) },
+                  colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    selectedLabelColor = MaterialTheme.colorScheme.primary,
+                  ),
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("reverb_room_${room.key}"),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
     item(key = "audio_fx_reset_row") {
       OutlinedButton(
         onClick = { AudioFxStore.resetAll() },
@@ -488,7 +695,7 @@ private fun AudioFxBody(
       ) {
         Icon(Icons.Filled.RestartAlt, contentDescription = null)
         Spacer(Modifier.width(8.dp))
-        Text("Reset EQ & Kontrol Stereo ke Default")
+        Text("Reset EQ, Stereo & Efek ke Default")
       }
     }
 

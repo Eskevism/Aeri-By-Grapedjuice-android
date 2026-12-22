@@ -96,7 +96,7 @@ fun SearchScreen(
             }
           }
         },
-        placeholder = { Text("Cari lagu atau tempel tautan YT Music") },
+        placeholder = { Text("Cari lagu atau tempel tautan (YouTube Music, Spotify, Deezer, dll.)") },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { triggerSearch(query) }),
       )

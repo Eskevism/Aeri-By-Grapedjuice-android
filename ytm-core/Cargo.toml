@@ -29,6 +29,9 @@ cli = ["uniffi/cli"]
 local-files = []
 # custom-sources = ["dep:roxmltree"]
 
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ['cfg(feature, values("local-files"))'] }
+
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true

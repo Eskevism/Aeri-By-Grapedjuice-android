@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,12 +33,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.playback.EqConstants
 import com.example.ui.PlayerUiState
 import uniffi.ytm_core.Card
 import uniffi.ytm_core.Track
@@ -414,6 +419,32 @@ fun MiniPlayerBar(
           )
         }
       }
+    }
+  }
+}
+
+/** 24-band live spectrum bars fed by `AeriAudioProcessor` via `AudioFxStore.spectrum`. */
+@Composable
+fun SpectrumVisualizer(
+  values: FloatArray,
+  modifier: Modifier = Modifier,
+) {
+  val accent = MaterialTheme.colorScheme.primary
+  Canvas(modifier = modifier.testTag("now_playing_spectrum")) {
+    val bars = EqConstants.SPECTRUM_BARS
+    val gap = 3.dp.toPx()
+    val barWidth = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(1f)
+    val minHeight = 2.dp.toPx()
+    for (i in 0 until bars) {
+      val level = values.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+      val barHeight = (size.height * (0.08f + 0.92f * level)).coerceAtLeast(minHeight)
+      val x = i * (barWidth + gap)
+      drawRoundRect(
+        color = accent.copy(alpha = 0.35f + 0.65f * level),
+        topLeft = Offset(x, size.height - barHeight),
+        size = Size(barWidth, barHeight),
+        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+      )
     }
   }
 }

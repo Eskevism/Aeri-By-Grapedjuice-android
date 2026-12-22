@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     ThemeStore.init(applicationContext)
     AudioFxStore.init(applicationContext)
+    com.example.playback.PlaybackOptionsStore.init(applicationContext)
     setContent {
       MyApplicationTheme() {
         val notificationPermissionLauncher = rememberLauncherForActivityResult(

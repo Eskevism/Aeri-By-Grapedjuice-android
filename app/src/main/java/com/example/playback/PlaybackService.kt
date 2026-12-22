@@ -52,6 +52,7 @@ class PlaybackService : MediaSessionService() {
     super.onCreate()
     AudioFxStore.init(this)
     AudioCacheStore.init(this)
+    PlaybackOptionsStore.init(this)
     val okHttpClient = YtmOkHttpFactory.build()
     val httpFactory: androidx.media3.datasource.DataSource.Factory = OkHttpDataSource.Factory(okHttpClient)
     // Optional LRU stream cache (upstream audio_cache.rs); wraps OkHttp when enabled.

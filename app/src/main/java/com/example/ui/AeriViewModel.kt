@@ -32,6 +32,7 @@ import com.example.playback.ResolvedVideo
 import com.example.playback.VideoResolver
 import com.example.playback.AudioFxStore
 import com.example.playback.PlaybackBridge
+import com.example.playback.PlaybackOptionsStore
 import com.example.playback.PlaybackService
 import com.example.playback.YtmOkHttpFactory
 import com.example.scrobble.ScrobbleManager
@@ -295,6 +296,10 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private var pendingPlayTrack: Track? = null
   private var playStarting: Boolean = false
 
+  // Crossfade / gapless transition state (Media3 has no built-in crossfade).
+  private var crossfadeArmedVideoId: String? = null
+  private var crossfadeJob: Job? = null
+
   private val bridgeListener = object : PlaybackBridge.Listener {
     override fun hasNext(): Boolean = hasNextTrack()
     override fun hasPrevious(): Boolean = hasPreviousTrack()
@@ -434,6 +439,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (ctrl.isPlaying) {
           ensurePlayStarted()
+          maybeStartCrossfade(ctrl, pos, dur)
           activePlayHeardMs = maxOf(activePlayHeardMs, pos)
           ScrobbleManager.onProgress(activePlayTrack, activePlayHeardMs, dur)
           if (activePlayHeardMs - activePlaySavedMs >= 30_000L) {
@@ -1156,7 +1162,48 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     return queueIndex > 0 || (repeatMode == RepeatMode.ALL && queue.size > 1)
   }
 
+  /** Starts fading the current song out just before it ends, then advances to the next one. */
+  private fun maybeStartCrossfade(ctrl: MediaController, pos: Long, dur: Long) {
+    val fadeMs = PlaybackOptionsStore.crossfadeMs()
+    if (fadeMs <= 0L || dur <= fadeMs * 2 || repeatMode == RepeatMode.ONE) return
+    val track = activeTrack ?: return
+    if (crossfadeArmedVideoId == track.videoId) return
+    val jam = _jamState.value
+    if (jam.active && !jam.isHost) return
+    if (!hasNextTransition()) return
+    if (pos <= 0L || dur - pos > fadeMs) return
+    crossfadeArmedVideoId = track.videoId
+    crossfadeJob?.cancel()
+    crossfadeJob = viewModelScope.launch {
+      val steps = 20
+      val stepMs = (fadeMs / steps).coerceAtLeast(20L)
+      val fromVolume = ctrl.volume
+      for (i in 1..steps) {
+        if (!isActive) break
+        if (mediaController !== ctrl || activeTrack?.videoId != track.videoId) break
+        val remaining = (dur - ctrl.currentPosition).coerceAtLeast(0L)
+        val frac = (1f - (i.toFloat() / steps)).coerceIn(0f, 1f)
+        val target = (fromVolume * frac * frac).coerceIn(0f, 1f)
+        runCatching { ctrl.volume = target }
+        if (remaining <= 0L || ctrl.playbackState == Player.STATE_ENDED) break
+        delay(stepMs)
+      }
+      if (mediaController === ctrl) {
+        runCatching { ctrl.volume = 1f }
+        if (activeTrack?.videoId == track.videoId && ctrl.isPlaying) {
+          if (hasNextTrack()) playNext() else if (repeatMode == RepeatMode.ALL) playNext()
+        }
+      }
+    }
+  }
+
+  private fun hasNextTransition(): Boolean =
+    hasNextTrack() || (repeatMode == RepeatMode.ALL && queue.isNotEmpty())
+
   fun playNext() {
+    crossfadeArmedVideoId = null
+    crossfadeJob?.cancel()
+    mediaController?.let { runCatching { it.volume = 1f } }
     val jam = _jamState.value
     if (jam.active && !jam.isHost) {
       jamClient?.request(JamCmd.Skip)

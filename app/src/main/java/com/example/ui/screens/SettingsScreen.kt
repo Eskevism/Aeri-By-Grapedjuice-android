@@ -64,6 +64,7 @@ import com.example.R
 import com.example.core.CoreState
 import com.example.playback.AudioCacheStore
 import com.example.playback.AudioFxStore
+import com.example.playback.PlaybackOptionsStore
 import com.example.scrobble.ScrobbleManager
 import com.example.ui.JamUiState
 import com.example.ui.theme.ACCENT_PRESETS
@@ -418,6 +419,71 @@ fun SettingsScreen(
               contentDescription = null,
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          }
+        }
+      }
+
+      // Crossfade & gapless
+      item(key = "settings_transitions") {
+        var crossfadeMs by remember { mutableStateOf(PlaybackOptionsStore.crossfadeMs()) }
+        var gapless by remember { mutableStateOf(PlaybackOptionsStore.gapless()) }
+        Card(
+          shape = RoundedCornerShape(20.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth().testTag("settings_transitions_card"),
+        ) {
+          Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "Transisi Lagu",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = "Crossfade: ${if (crossfadeMs <= 0L) "Mati" else "${crossfadeMs / 1000} detik"}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              listOf(0L to "Mati", 3_000L to "3s", 6_000L to "6s", 10_000L to "10s").forEach { (ms, label) ->
+                Surface(
+                  color = if (crossfadeMs == ms) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  TextButton(
+                    onClick = {
+                      PlaybackOptionsStore.setCrossfadeMs(ms)
+                      crossfadeMs = ms
+                    },
+                    modifier = Modifier.testTag("crossfade_$label"),
+                  ) { Text(label, style = MaterialTheme.typography.labelMedium) }
+                }
+              }
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text("Gapless", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                  text = "Sambung langsung tanpa jeda antar lagu",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = gapless,
+                onCheckedChange = {
+                  gapless = it
+                  PlaybackOptionsStore.setGapless(it)
+                },
+                modifier = Modifier.testTag("gapless_switch"),
+              )
+            }
           }
         }
       }

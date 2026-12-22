@@ -107,6 +107,11 @@ dari source code upstream:
   - FFI `readFileTags`/`writeFileTags` + tipe `FileTags` (stub sinkron), `CoreRepository`, `AeriViewModel` (`openTagEditor`, `saveFileTags`).
   - Daftar lagu offline di Library mendapat tombol edit per lagu dengan dialog Judul/Artis/Album/Genre/Tahun; menyimpan menulis tag ke file audio offline.
 
+- **2026-12-22 — Command palette & transisi lagu (crossfade/gapless)**
+  - `CommandPalette.kt` baru (port `ui_palette.rs`): skor fuzzy (fold aksen, awal kata, inisial, typo swap/one-edit, boost prefiks & label penuh), pengelompokan per grup, dialog pencarian halaman/aksi/playlist lewat tombol kaca pembesar di top bar.
+  - `PlaybackOptionsStore.kt` baru (crossfade 0/3/6/10 dtk, gapless on/off); `AeriViewModel` menurunkan volume bertahap di akhir lagu lalu lanjut ke lagu berikutnya, kartu "Transisi Lagu" di Pengaturan.
+  - Command palette baru ada commit tanpa entri CHANGES; entri ini mencakup keduanya.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

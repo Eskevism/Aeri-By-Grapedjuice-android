@@ -92,6 +92,7 @@ import com.example.core.Heatmap
 import com.example.core.LyricsExtras
 import com.example.core.LyricsExtrasClient
 import com.example.playback.AudioFxStore
+import com.example.ui.AbLoopState
 import com.example.ui.LyricsUiState
 import com.example.ui.PlayerUiState
 import com.example.ui.RelatedUiState
@@ -134,6 +135,10 @@ fun NowPlayingSheet(
   onDownloadToggle: () -> Unit,
   heatmap: Heatmap? = null,
   onOpenVideo: () -> Unit = {},
+  abLoop: AbLoopState? = null,
+  onSetAbStart: () -> Unit = {},
+  onSetAbEnd: () -> Unit = {},
+  onClearAbLoop: () -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val spectrum by AudioFxStore.spectrum.collectAsStateWithLifecycle()
@@ -475,6 +480,52 @@ fun NowPlayingSheet(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        }
+
+        // A-B repeat controls (port ui/ab_loop.rs)
+        val activeLoop = abLoop?.takeIf { it.videoId == state.currentVideoId }
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onSetAbStart).testTag("ab_loop_a"),
+          ) {
+            Text(
+              text = "A · ${formatMillis(activeLoop?.startMs ?: 0L)}",
+              style = MaterialTheme.typography.labelSmall,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+          }
+          Surface(
+            color = if (activeLoop?.endMs != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onSetAbEnd).testTag("ab_loop_b"),
+          ) {
+            Text(
+              text = activeLoop?.endMs?.let { "B · ${formatMillis(it)}" } ?: "Set B",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (activeLoop?.endMs != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+          }
+          if (activeLoop != null) {
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+              shape = RoundedCornerShape(16.dp),
+              modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClearAbLoop).testTag("ab_loop_clear"),
+            ) {
+              Text(
+                text = "Hapus Loop",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              )
+            }
+          }
         }
 
         Spacer(Modifier.height(14.dp))

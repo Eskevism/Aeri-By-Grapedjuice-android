@@ -82,6 +82,10 @@ dari source code upstream:
   - Menambahkan `LyricsExtras.kt` (port `translate.rs`): Unison endpoint untuk terjemahan + romanisasi sekaligus, fallback Google Translate (`translate.googleapis.com` / `clients5.google.com`) dengan pemisah batch, cache hasil di `lyrics_extras/` (hash baris + target bahasa), dan target bahasa mengikuti locale perangkat (`in` → `id`).
   - `LyricsPanel` di Now Playing mendapat tombol "Terjemahkan Lirik" (tampilkan/sembunyikan) yang menampilkan romanisasi dan terjemahan per baris lirik.
 
+- **2026-12-22 — A-B repeat (`AbLoopState`, port `ui/ab_loop.rs`)**
+  - Menambahkan loop A-B di `AeriViewModel`: `setAbLoopStart`, `setAbLoopEnd`, `clearAbLoop`, aturan minimal 1 detik, end dibatasi 0,5 detik sebelum akhir lagu, loop kembali ke A saat posisi mencapai B (tiap tick, bukan untuk tamu Jam), dan loop direset saat ganti lagu.
+  - Chip `A`, `Set B`, dan `Hapus Loop` ditambahkan di Now Playing dekat seek bar.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

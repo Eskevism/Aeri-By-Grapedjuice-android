@@ -116,6 +116,7 @@ fun AeriApp(viewModel: AeriViewModel) {
   val heatmap by viewModel.heatmap.collectAsStateWithLifecycle()
   val videoMode by viewModel.videoMode.collectAsStateWithLifecycle()
   val jamState by viewModel.jamState.collectAsStateWithLifecycle()
+  val abLoop by viewModel.abLoop.collectAsStateWithLifecycle()
 
   var selectedTab by remember { mutableStateOf(AeriTab.Home) }
   var showLoginWebView by remember { mutableStateOf(false) }
@@ -560,6 +561,10 @@ fun AeriApp(viewModel: AeriViewModel) {
         showNowPlaying = false
         viewModel.openVideoMode()
       },
+      abLoop = abLoop,
+      onSetAbStart = { viewModel.setAbLoopStart() },
+      onSetAbEnd = { viewModel.setAbLoopEnd() },
+      onClearAbLoop = { viewModel.clearAbLoop() },
     )
   }
 

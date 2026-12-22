@@ -148,6 +148,12 @@ data class VideoModeState(
   val startPositionMs: Long,
 )
 
+data class AbLoopState(
+  val videoId: String,
+  val startMs: Long = 0L,
+  val endMs: Long? = null,
+)
+
 data class JamUiState(
   val active: Boolean = false,
   val code: String? = null,
@@ -246,6 +252,10 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private var jamDesiredPlaying: Boolean? = null
   private var jamLastTickMs: Long = 0L
   private var jamLastSignature: String = ""
+
+  private val _abLoop = MutableStateFlow<AbLoopState?>(null)
+  val abLoop: StateFlow<AbLoopState?> = _abLoop.asStateFlow()
+  private var abLoopSoughtMs: Long = 0L
 
   private var controllerFuture: ListenableFuture<MediaController>? = null
   private var mediaController: MediaController? = null
@@ -423,6 +433,23 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
           ScrobbleManager.onProgress(activePlayTrack, activePlayHeardMs, dur)
           if (activePlayHeardMs - activePlaySavedMs >= 30_000L) {
             flushPlayProgress()
+          }
+        }
+        // A-B repeat: jump back to A once B is reached (not for Jam guests).
+        val ab = _abLoop.value
+        val jamNow = _jamState.value
+        if (
+          ab != null &&
+          ab.endMs != null &&
+          !(jamNow.active && !jamNow.isHost) &&
+          activeTrack?.videoId == ab.videoId &&
+          ctrl.isPlaying
+        ) {
+          val latest = if (dur > 0L) (dur - 500L).coerceAtLeast(0L) else Long.MAX_VALUE
+          val endMs = minOf(ab.endMs ?: Long.MAX_VALUE, latest)
+          if (endMs >= ab.startMs + 1_000L && pos >= endMs && System.currentTimeMillis() - abLoopSoughtMs > 400L) {
+            abLoopSoughtMs = System.currentTimeMillis()
+            ctrl.seekTo(ab.startMs)
           }
         }
         // Jam room sync: host broadcasts queue/tick; guest follows desired play state.
@@ -888,6 +915,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun resolveAndPlay(track: Track, resumePositionMs: Long) {
     finishActivePlay("changed")
+    if (_abLoop.value?.videoId != track.videoId) _abLoop.value = null
     pendingPlayTrack = track
     activeTrack = track
     resolveJob?.cancel()
@@ -1255,6 +1283,49 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   fun warmSolver() {
     repository.warmSolver()
+  }
+
+  // ---------- A-B repeat (port ui/ab_loop.rs) ----------
+
+  fun setAbLoopStart() {
+    val track = activeTrack ?: return
+    if (_jamState.value.active && !_jamState.value.isHost) return
+    val at = (mediaController?.currentPosition ?: _playerState.value.positionMs).coerceAtLeast(0L)
+    val cur = _abLoop.value?.takeIf { it.videoId == track.videoId } ?: AbLoopState(track.videoId, 0L, null)
+    var end = cur.endMs
+    if (end != null && end < at + 1_000L) end = null
+    val next = cur.copy(startMs = at, endMs = end)
+    _abLoop.value = next
+    _playerState.value = _playerState.value.copy(positionMs = at)
+    mediaController?.seekTo(at)
+  }
+
+  fun setAbLoopEnd() {
+    val track = activeTrack ?: return
+    if (_jamState.value.active && !_jamState.value.isHost) return
+    val ctrl = mediaController
+    val at = (ctrl?.currentPosition ?: _playerState.value.positionMs).coerceAtLeast(0L)
+    val cur = _abLoop.value?.takeIf { it.videoId == track.videoId } ?: AbLoopState(track.videoId, 0L, null)
+    val dur = resolvedDurationMs(ctrl)
+    val latest = if (dur > 0L) (dur - 500L).coerceAtLeast(0L) else at
+    val wanted = at
+    var clamped = if (dur > 0L) minOf(wanted, latest) else wanted
+    if (clamped < wanted && wanted >= cur.startMs + 1_000L && clamped < cur.startMs + 1_000L) {
+      return
+    }
+    var start = cur.startMs
+    if (clamped < start + 1_000L) start = 0L
+    val end = if (clamped >= 1_000L && clamped >= start + 1_000L) clamped else null
+    val next = AbLoopState(track.videoId, start, end)
+    _abLoop.value = next
+    if (end != null && at >= end) {
+      abLoopSoughtMs = System.currentTimeMillis()
+      ctrl?.seekTo(start)
+    }
+  }
+
+  fun clearAbLoop() {
+    _abLoop.value = null
   }
 
   // ---------- Listen together (Jam) ----------

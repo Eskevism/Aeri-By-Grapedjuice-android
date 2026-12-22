@@ -44,6 +44,11 @@ dari source code upstream:
   - `offline_playlists.rs`: snapshot dikelompokkan per scope login/channel, migrasi format lama, batas 50 playlist, dan pembersihan scope saat ganti akun.
   - `audio/tempo.rs`: port penuh WSOLA (Hann window, pencarian cross-correlation, buffering/seek) + resampler sinc Blackman, plus `TempoControl.process_interleaved`.
   - Android: `PlaybackService`/`AeriViewModel`/`CoreRepository` melacak play penuh (`begin_play`, progress tiap 30 dtk, `finish_play` dengan alasan) dan menampilkan riwayat terbaru.
+- **2026-12-22 — Unduhan audio offline nyata (`downloads.rs`)**
+  - Menambahkan `ytm-core/src/downloads.rs`: unduhan lagu per-stream (progressive) ke folder privat `downloads/` + indeks atomik `downloads.json`, ukuran/MIME/waktu unduh tersimpan, hapus satu/semua dengan pembersihan file audio.
+  - UniFFI `CoreHandle`: `download_track`, `offline_tracks`, `offline_track_path`, `remove_download`, `clear_downloads`, record baru `OfflineTrack` (stream HLS ditolak dengan pesan jelas).
+  - Android: `PlaybackService` memakai `DefaultDataSource` sehingga file `file://` hasil unduhan bisa diputar langsung tanpa jaringan; `AeriViewModel`/`CoreRepository` memutar lagu offline lebih dulu sebelum resolve jaringan dan mengelola antrean unduh playlist.
+  - UI: tombol unduh/hapus di Now Playing, tombol "Unduh untuk Offline" di halaman playlist/album, dan seksi "Lagu Offline" di tab Koleksi (putar, hapus satu, hapus semua).
 
 ## Kepatuhan Lisensi
 

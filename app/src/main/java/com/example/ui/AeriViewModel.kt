@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
+import java.io.File
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,8 +25,10 @@ import com.example.playback.PlaybackBridge
 import com.example.playback.PlaybackService
 import com.example.playback.YtmOkHttpFactory
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +44,7 @@ import uniffi.ytm_core.LibraryPage
 import uniffi.ytm_core.LinkTarget
 import uniffi.ytm_core.LyricsResult
 import uniffi.ytm_core.MoodItem
+import uniffi.ytm_core.OfflineTrack
 import uniffi.ytm_core.ParsedLink
 import uniffi.ytm_core.ResolvedAudio
 import uniffi.ytm_core.Shelf
@@ -185,6 +189,10 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _offlinePlaylists = MutableStateFlow<List<CollectionDetail>>(emptyList())
   val offlinePlaylists: StateFlow<List<CollectionDetail>> = _offlinePlaylists.asStateFlow()
+  private val _offlineTracks = MutableStateFlow<List<OfflineTrack>>(emptyList())
+  val offlineTracks: StateFlow<List<OfflineTrack>> = _offlineTracks.asStateFlow()
+  private val _downloadingIds = MutableStateFlow<Set<String>>(emptySet())
+  val downloadingIds: StateFlow<Set<String>> = _downloadingIds.asStateFlow()
 
   private val _playerState = MutableStateFlow(PlayerUiState())
   val playerState: StateFlow<PlayerUiState> = _playerState.asStateFlow()
@@ -323,6 +331,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     }
     loadHistory()
     loadOfflinePlaylists()
+    loadOfflineTracks()
   }
 
   private fun connectMediaController() {
@@ -805,6 +814,37 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     resolveJob = viewModelScope.launch {
+      val offline = withContext(Dispatchers.IO) {
+        val cached = _offlineTracks.value.firstOrNull { it.track.videoId == track.videoId }
+        if (cached != null && File(cached.filePath).isFile) cached else null
+      }
+      if (offline != null) {
+        val localStream = ResolvedAudio(
+          videoId = track.videoId,
+          url = Uri.fromFile(File(offline.filePath)).toString(),
+          userAgent = "",
+          mimeType = offline.mimeType,
+          codec = when {
+            offline.mimeType.contains("webm", ignoreCase = true) ||
+              offline.mimeType.contains("opus", ignoreCase = true) -> AudioCodec.OPUS
+            offline.mimeType.contains("mp4", ignoreCase = true) ||
+              offline.mimeType.contains("m4a", ignoreCase = true) -> AudioCodec.AAC
+            else -> AudioCodec.UNKNOWN
+          },
+          bitrateBps = 0u,
+          origin = StreamOrigin.IOS_PRODUCER,
+          isHls = false,
+          loudnessDb = null,
+          expiresAtSecs = null,
+        )
+        activeStream = localStream
+        _playerState.value = _playerState.value.copy(
+          isResolving = false,
+          qualityBadge = "Offline",
+        )
+        startMedia3Playback(track, localStream, resumePositionMs)
+        return@launch
+      }
       repository.resolveAudio(track.videoId)
         .onSuccess { stream ->
           activeStream = stream
@@ -1055,6 +1095,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun refreshLocalLibrary() {
     loadHistory()
     loadOfflinePlaylists()
+    loadOfflineTracks()
   }
 
   fun toggleLike() {
@@ -1143,6 +1184,72 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun loadOfflinePlaylists() {
     viewModelScope.launch {
       repository.offlinePlaylists().onSuccess { _offlinePlaylists.value = it }
+    }
+  }
+
+  fun loadOfflineTracks() {
+    viewModelScope.launch {
+      repository.offlineTracks().onSuccess { _offlineTracks.value = it }
+    }
+  }
+
+  fun isDownloaded(videoId: String): Boolean =
+    _offlineTracks.value.any { it.track.videoId == videoId }
+
+  fun downloadTrack(track: Track) {
+    if (track.videoId in _downloadingIds.value) return
+    _downloadingIds.value = _downloadingIds.value + track.videoId
+    viewModelScope.launch {
+      repository.downloadTrack(track)
+        .onSuccess {
+          repository.postNotice("\"${track.title}\" tersimpan untuk offline.")
+          loadOfflineTracks()
+        }
+        .onFailure { err ->
+          repository.postNotice("Gagal mengunduh: ${err.message ?: "kesalahan tidak diketahui"}")
+        }
+      _downloadingIds.value = _downloadingIds.value - track.videoId
+    }
+  }
+
+  fun downloadActiveTrack() {
+    activeTrack?.let { downloadTrack(it) }
+  }
+
+  fun downloadPlaylist(tracks: List<Track>) {
+    if (tracks.isEmpty()) return
+    viewModelScope.launch {
+      var saved = 0
+      var failed = 0
+      for (t in tracks) {
+        if (t.videoId in _downloadingIds.value) {
+          saved++
+          continue
+        }
+        _downloadingIds.value = _downloadingIds.value + t.videoId
+        val result = repository.downloadTrack(t)
+        _downloadingIds.value = _downloadingIds.value - t.videoId
+        if (result.isSuccess) saved++ else failed++
+      }
+      loadOfflineTracks()
+      repository.postNotice(
+        if (failed == 0) "$saved lagu tersimpan untuk offline."
+        else "$saved lagu tersimpan, $failed gagal diunduh."
+      )
+    }
+  }
+
+  fun removeDownload(videoId: String) {
+    viewModelScope.launch {
+      repository.removeDownload(videoId).onSuccess {
+        _offlineTracks.value = _offlineTracks.value.filterNot { it.track.videoId == videoId }
+      }
+    }
+  }
+
+  fun clearDownloads() {
+    viewModelScope.launch {
+      repository.clearDownloads().onSuccess { _offlineTracks.value = emptyList() }
     }
   }
 

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.CollectionDetailState
+import uniffi.ytm_core.CollectionDetail
 import uniffi.ytm_core.CollectionKind
 import uniffi.ytm_core.Track
 
@@ -51,6 +53,7 @@ fun CollectionDetailScreen(
   onRetry: (browseId: String, title: String) -> Unit,
   onPlayAll: (List<Track>) -> Unit,
   onShufflePlay: (List<Track>) -> Unit,
+  onDownloadPlaylist: (CollectionDetail) -> Unit,
   onTrackClick: (Track, List<Track>) -> Unit,
   onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
@@ -243,6 +246,19 @@ fun CollectionDetailScreen(
                 Spacer(Modifier.width(6.dp))
                 Text("Shuffle", fontWeight = FontWeight.SemiBold)
               }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+              onClick = { onDownloadPlaylist(detail) },
+              enabled = detail.tracks.isNotEmpty(),
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .testTag("collection_download_button"),
+            ) {
+              Icon(Icons.Filled.DownloadForOffline, contentDescription = null)
+              Spacer(Modifier.width(6.dp))
+              Text("Unduh untuk Offline", fontWeight = FontWeight.Medium)
             }
           }
         }

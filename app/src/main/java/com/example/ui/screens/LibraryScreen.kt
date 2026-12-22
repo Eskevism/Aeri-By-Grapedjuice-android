@@ -56,6 +56,7 @@ import uniffi.ytm_core.Card
 import uniffi.ytm_core.CollectionDetail
 import uniffi.ytm_core.HistoryEntry
 import uniffi.ytm_core.LinkTarget
+import uniffi.ytm_core.OfflineTrack
 import uniffi.ytm_core.Track
 
 @Composable
@@ -66,6 +67,8 @@ fun LibraryScreen(
   currentVideoId: String?,
   history: List<HistoryEntry>,
   offlinePlaylists: List<CollectionDetail>,
+  offlineTracks: List<OfflineTrack>,
+  downloadingIds: Set<String>,
   onSignInClick: () -> Unit,
   onLogoutClick: () -> Unit,
   onRefresh: () -> Unit,
@@ -76,6 +79,9 @@ fun LibraryScreen(
   onClearHistory: () -> Unit,
   onOfflinePlaylistClick: (CollectionDetail) -> Unit,
   onRemoveOfflinePlaylist: (String) -> Unit,
+  onOfflineTrackClick: (OfflineTrack) -> Unit,
+  onRemoveOfflineTrack: (String) -> Unit,
+  onClearOfflineTracks: () -> Unit,
 ) {
   LazyColumn(
     modifier = Modifier
@@ -186,6 +192,61 @@ fun LibraryScreen(
             ) {
               Text("Masuk")
             }
+          }
+        }
+      }
+    }
+
+    if (offlineTracks.isNotEmpty()) {
+      item(key = "offline_tracks_header") {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          SectionTitle(
+            icon = Icons.Filled.DownloadForOffline,
+            title = "Lagu Offline (${offlineTracks.size})",
+          )
+          TextButton(
+            onClick = onClearOfflineTracks,
+            modifier = Modifier.testTag("offline_tracks_clear_button"),
+          ) {
+            Text("Hapus semua")
+          }
+        }
+      }
+      items(offlineTracks, key = { "offline_track_${it.track.videoId}" }) { offline ->
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TrackRow(
+            track = offline.track,
+            isCurrent = offline.track.videoId == currentVideoId,
+            onClick = { onOfflineTrackClick(offline) },
+            modifier = Modifier.weight(1f),
+          )
+          if (offline.track.videoId in downloadingIds) {
+            CircularProgressIndicator(
+              strokeWidth = 2.dp,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+          }
+          IconButton(
+            onClick = { onRemoveOfflineTrack(offline.track.videoId) },
+            modifier = Modifier.testTag("offline_track_remove_${offline.track.videoId}"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Delete,
+              contentDescription = "Hapus unduhan",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
         }
       }

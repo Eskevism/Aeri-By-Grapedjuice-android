@@ -177,11 +177,11 @@ impl Kernel {
             (0..=count)
                 .map(|i| i as f64 / RES as f64)
                 .map(|x| {
-                    if x < width {
+                    (if x < width {
                         cutoff * sinc(cutoff * x) * window(x)
                     } else {
                         0.0
-                    } as f32
+                    }) as f32
                 }),
         );
         self.ratio = ratio;

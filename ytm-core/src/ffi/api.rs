@@ -17,6 +17,7 @@ use crate::audio::tempo::Speed;
 use crate::core::backend::Backend;
 use crate::core::ytmapi::Api;
 use crate::core::{i18n, jsc, link, locale};
+use crate::downloads::DownloadStore;
 use crate::ffi::callbacks::{EventListener, SecretStore};
 use crate::ffi::types::*;
 use crate::history::HistoryStore;
@@ -90,6 +91,7 @@ pub struct CoreHandle {
     lyrics_cache: LyricsCache,
     history: HistoryStore,
     offline: OfflinePlaylists,
+    downloads: DownloadStore,
     ratings: RatingStore,
     tempo: Arc<Speed>,
     tempo_semitones: AtomicI32,
@@ -145,6 +147,7 @@ impl CoreHandle {
             );
             let history = HistoryStore::new(&data_dir);
             let offline = OfflinePlaylists::new(&data_dir);
+            let downloads = DownloadStore::new(&data_dir);
             offline.set_scope(
                 if stored_cookie.is_some() { "google" } else { "guest" },
                 "default",
@@ -182,6 +185,7 @@ impl CoreHandle {
                 lyrics_cache,
                 history,
                 offline,
+                downloads,
                 ratings,
                 tempo: Arc::new(Speed::default()),
                 tempo_semitones: AtomicI32::new(0),
@@ -726,6 +730,137 @@ impl CoreHandle {
     pub fn clear_offline_playlists(&self) -> Result<(), CoreError> {
         catch(|| {
             self.offline.clear();
+            Ok(())
+        })
+    }
+
+    /// Downloads a song's audio stream into the app's offline folder. Blocking;
+    /// call on `Dispatchers.IO`. Progressive streams only (HLS is refused).
+    pub fn download_track(
+        &self,
+        track: Track,
+        quality: AudioQualityPref,
+    ) -> Result<OfflineTrack, CoreError> {
+        catch(|| {
+            let resolved = self
+                .rt
+                .block_on(self.backend.resolve_audio(&track.video_id, quality))
+                .map_err(map_err)?;
+            if resolved.is_hls {
+                return Err(CoreError::NotImplemented {
+                    detail: "Stream HLS belum bisa diunduh offline. Coba kualitas AAC atau putar streaming."
+                        .to_owned(),
+                });
+            }
+            if resolved.url.trim().is_empty() {
+                return Err(CoreError::Network {
+                    detail: "URL audio kosong".to_owned(),
+                });
+            }
+            let http = self.backend.api.http();
+            let user_agent = if resolved.user_agent.trim().is_empty() {
+                crate::core::webmusic::UA.to_owned()
+            } else {
+                resolved.user_agent.clone()
+            };
+            let url = resolved.url.clone();
+            let bytes = self
+                .rt
+                .block_on(async move {
+                    let resp = http
+                        .get(url.as_str())
+                        .header(reqwest::header::USER_AGENT, user_agent)
+                        .timeout(std::time::Duration::from_secs(180))
+                        .send()
+                        .await
+                        .map_err(|e| anyhow::anyhow!("gagal mengunduh audio: {e}"))?;
+                    if !resp.status().is_success() {
+                        anyhow::bail!("server mengembalikan HTTP {}", resp.status().as_u16());
+                    }
+                    let data = resp
+                        .bytes()
+                        .await
+                        .map_err(|e| anyhow::anyhow!("unduhan terputus: {e}"))?;
+                    if data.is_empty() {
+                        anyhow::bail!("file audio kosong");
+                    }
+                    if data.len() > 200 * 1024 * 1024 {
+                        anyhow::bail!("file audio terlalu besar");
+                    }
+                    Ok::<Vec<u8>, anyhow::Error>(data.to_vec())
+                })
+                .map_err(map_err)?;
+            let stored = self
+                .downloads
+                .save_bytes(
+                    &track,
+                    &resolved.mime_type,
+                    &bytes,
+                    crate::core::unix_ms() as i64,
+                )
+                .map_err(|e| CoreError::Storage {
+                    detail: format!("{e:#}"),
+                })?;
+            Ok(OfflineTrack {
+                track: stored.track,
+                file_path: self
+                    .downloads
+                    .audio_dir()
+                    .join(&stored.file_name)
+                    .to_string_lossy()
+                    .into_owned(),
+                mime_type: stored.mime_type,
+                size_bytes: stored.size_bytes,
+                downloaded_at_ms: stored.downloaded_at_ms,
+            })
+        })
+    }
+
+    /// Lists songs saved for offline playback, newest first.
+    pub fn offline_tracks(&self) -> Result<Vec<OfflineTrack>, CoreError> {
+        catch(|| {
+            Ok(self
+                .downloads
+                .list()
+                .into_iter()
+                .map(|stored| OfflineTrack {
+                    track: stored.track,
+                    file_path: self
+                        .downloads
+                        .audio_dir()
+                        .join(&stored.file_name)
+                        .to_string_lossy()
+                        .into_owned(),
+                    mime_type: stored.mime_type,
+                    size_bytes: stored.size_bytes,
+                    downloaded_at_ms: stored.downloaded_at_ms,
+                })
+                .collect())
+        })
+    }
+
+    /// Absolute path of a downloaded song, if it is on disk.
+    pub fn offline_track_path(&self, video_id: String) -> Result<Option<String>, CoreError> {
+        catch(|| {
+            Ok(self
+                .downloads
+                .path_for(&video_id)
+                .map(|p| p.to_string_lossy().into_owned()))
+        })
+    }
+
+    /// Deletes one downloaded song and its index entry.
+    pub fn remove_download(&self, video_id: String) -> Result<(), CoreError> {
+        catch(|| {
+            self.downloads.remove(&video_id);
+            Ok(())
+        })
+    }
+
+    /// Deletes every downloaded song.
+    pub fn clear_downloads(&self) -> Result<(), CoreError> {
+        catch(|| {
+            self.downloads.clear();
             Ok(())
         })
     }

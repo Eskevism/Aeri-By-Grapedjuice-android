@@ -31,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
@@ -118,6 +120,9 @@ fun NowPlayingSheet(
   onOpenRelated: () -> Unit,
   onArtistClick: (artistId: String?, artistName: String) -> Unit,
   onOpenAudioFx: () -> Unit,
+  isDownloaded: Boolean,
+  isDownloading: Boolean,
+  onDownloadToggle: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val spectrum by AudioFxStore.spectrum.collectAsStateWithLifecycle()
@@ -350,6 +355,28 @@ fun NowPlayingSheet(
                 MaterialTheme.colorScheme.onSurfaceVariant
               },
             )
+          }
+          IconButton(
+            onClick = onDownloadToggle,
+            enabled = !isDownloading,
+            modifier = Modifier.testTag("now_playing_download_button"),
+          ) {
+            if (isDownloading) {
+              CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(20.dp),
+              )
+            } else {
+              Icon(
+                imageVector = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.DownloadForOffline,
+                contentDescription = if (isDownloaded) "Hapus unduhan" else "Unduh offline",
+                tint = if (isDownloaded) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+              )
+            }
           }
         }
 

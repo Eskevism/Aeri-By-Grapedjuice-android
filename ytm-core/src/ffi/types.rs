@@ -344,3 +344,13 @@ pub struct TempoStages {
     pub stretch: f32,
     pub resample: f32,
 }
+
+/// A song saved for offline playback in the app's private `downloads/` folder.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OfflineTrack {
+    pub track: Track,
+    pub file_path: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+    pub downloaded_at_ms: i64,
+}

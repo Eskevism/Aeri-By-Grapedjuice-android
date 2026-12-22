@@ -6,6 +6,7 @@
 
 pub mod audio;
 pub mod core;
+pub mod downloads;
 pub mod ffi;
 pub mod history;
 pub mod link;

@@ -25,6 +25,7 @@ import uniffi.ytm_core.ExplorePage
 import uniffi.ytm_core.HistoryEntry
 import uniffi.ytm_core.LibraryPage
 import uniffi.ytm_core.LyricsResult
+import uniffi.ytm_core.OfflineTrack
 import uniffi.ytm_core.ParsedLink
 import uniffi.ytm_core.ResolvedAudio
 import uniffi.ytm_core.ReverbRoom
@@ -360,6 +361,34 @@ class CoreRepository(context: Context) : EventListener {
   suspend fun clearOfflinePlaylists(): Result<Unit> = withContext(Dispatchers.IO) {
     val core = handle ?: return@withContext Result.failure(unavailableCoreError())
     runCatching { core.clearOfflinePlaylists() }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun downloadTrack(
+    track: Track,
+    quality: AudioQualityPref = AudioQualityPref.PLAY,
+  ): Result<OfflineTrack> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.downloadTrack(track, quality) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun offlineTracks(): Result<List<OfflineTrack>> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.success(emptyList())
+    runCatching { core.offlineTracks() }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun offlineTrackPath(videoId: String): Result<String?> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.offlineTrackPath(videoId) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun removeDownload(videoId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.removeDownload(videoId) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun clearDownloads(): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.clearDownloads() }.recoverCatching { throw friendlyError(it) }
   }
 
   suspend fun setTempo(

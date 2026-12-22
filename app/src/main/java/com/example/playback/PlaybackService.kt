@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -51,7 +52,9 @@ class PlaybackService : MediaSessionService() {
     super.onCreate()
     AudioFxStore.init(this)
     val okHttpClient = YtmOkHttpFactory.build()
-    val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+    // DefaultDataSource keeps OkHttp for http(s) streams and lets downloaded
+    // `file://` songs in the app's private folder play without a server.
+    val dataSourceFactory = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(okHttpClient))
     val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
     val audioAttributes = AudioAttributes.Builder()

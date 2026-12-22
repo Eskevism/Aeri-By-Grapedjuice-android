@@ -107,6 +107,8 @@ fun AeriApp(viewModel: AeriViewModel) {
   val relatedState by viewModel.relatedState.collectAsStateWithLifecycle()
   val historyState by viewModel.historyState.collectAsStateWithLifecycle()
   val offlinePlaylists by viewModel.offlinePlaylists.collectAsStateWithLifecycle()
+  val offlineTracks by viewModel.offlineTracks.collectAsStateWithLifecycle()
+  val downloadingIds by viewModel.downloadingIds.collectAsStateWithLifecycle()
   val lastNotice by viewModel.lastNotice.collectAsStateWithLifecycle()
   val hasSavedSession by viewModel.hasSavedSession.collectAsStateWithLifecycle()
   val playerState by viewModel.playerState.collectAsStateWithLifecycle()
@@ -353,6 +355,7 @@ fun AeriApp(viewModel: AeriViewModel) {
                   onRetry = { id, title -> viewModel.openCollection(id, title) },
                   onPlayAll = { tracks -> viewModel.playAll(tracks) },
                   onShufflePlay = { tracks -> viewModel.shufflePlay(tracks) },
+                  onDownloadPlaylist = { detail -> viewModel.downloadPlaylist(detail.tracks) },
                   onTrackClick = { track, list -> viewModel.playTrack(track, list) },
                   onArtistClick = { artistId, artistName ->
                     viewModel.closeCollection()
@@ -422,6 +425,8 @@ fun AeriApp(viewModel: AeriViewModel) {
                     currentVideoId = playerState.currentVideoId,
                     history = historyState,
                     offlinePlaylists = offlinePlaylists,
+                    offlineTracks = offlineTracks,
+                    downloadingIds = downloadingIds,
                     onSignInClick = { showLoginWebView = true },
                     onLogoutClick = { viewModel.logout() },
                     onRefresh = {
@@ -435,6 +440,11 @@ fun AeriApp(viewModel: AeriViewModel) {
                     onClearHistory = { viewModel.clearHistory() },
                     onOfflinePlaylistClick = { detail -> viewModel.openOfflinePlaylist(detail) },
                     onRemoveOfflinePlaylist = { id -> viewModel.removeOfflinePlaylist(id) },
+                    onOfflineTrackClick = { offline ->
+                      viewModel.playTrack(offline.track, offlineTracks.map { it.track })
+                    },
+                    onRemoveOfflineTrack = { id -> viewModel.removeDownload(id) },
+                    onClearOfflineTracks = { viewModel.clearDownloads() },
                   )
                 }
               }
@@ -522,6 +532,18 @@ fun AeriApp(viewModel: AeriViewModel) {
         viewModel.openArtist(artistId, artistName)
       },
       onOpenAudioFx = { showAudioFxSheet = true },
+      isDownloaded = playerState.currentVideoId?.let { viewModel.isDownloaded(it) } ?: false,
+      isDownloading = playerState.currentVideoId in downloadingIds,
+      onDownloadToggle = {
+        val track = viewModel.activeTrackOrNull()
+        if (track != null) {
+          if (viewModel.isDownloaded(track.videoId)) {
+            viewModel.removeDownload(track.videoId)
+          } else {
+            viewModel.downloadTrack(track)
+          }
+        }
+      },
     )
   }
 

@@ -403,6 +403,27 @@ class CoreRepository(context: Context) : EventListener {
       runCatching { core.exportPlaylistCsv(detail) }.recoverCatching { throw friendlyError(it) }
     }
 
+  suspend fun createPlaylist(title: String, videoIds: List<String>): Result<String> =
+    withContext(Dispatchers.IO) {
+      val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+      runCatching { core.createPlaylist(title, videoIds) }.recoverCatching { throw friendlyError(it) }
+    }
+
+  suspend fun addToPlaylist(
+    playlistId: String,
+    videoIds: List<String>,
+    skipDuplicates: Boolean = true,
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.addToPlaylist(playlistId, videoIds, skipDuplicates) }
+      .recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun deletePlaylist(playlistId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.deletePlaylist(playlistId) }.recoverCatching { throw friendlyError(it) }
+  }
+
   suspend fun setTempo(
     speed: Float,
     keepPitch: Boolean,

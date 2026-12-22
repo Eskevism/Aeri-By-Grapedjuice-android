@@ -55,6 +55,7 @@ fun CollectionDetailScreen(
   onShufflePlay: (List<Track>) -> Unit,
   onDownloadPlaylist: (CollectionDetail) -> Unit,
   onExportPlaylist: (CollectionDetail, Boolean) -> Unit,
+  onDeletePlaylist: (CollectionDetail) -> Unit = {},
   onTrackClick: (Track, List<Track>) -> Unit,
   onArtistClick: (artistId: String?, artistName: String) -> Unit,
 ) {
@@ -285,6 +286,21 @@ fun CollectionDetailScreen(
                   .testTag("collection_export_json_button"),
               ) {
                 Text("Ekspor JSON", style = MaterialTheme.typography.labelMedium)
+              }
+            }
+            if (detail.kind == CollectionKind.PLAYLIST && detail.id.startsWith("VL")) {
+              Spacer(Modifier.height(8.dp))
+              OutlinedButton(
+                onClick = { onDeletePlaylist(detail) },
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(40.dp)
+                  .testTag("collection_delete_playlist_button"),
+              ) {
+                Text(
+                  "Hapus Playlist",
+                  style = MaterialTheme.typography.labelMedium,
+                )
               }
             }
           }

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -50,7 +51,9 @@ import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -98,6 +101,7 @@ import com.example.ui.PlayerUiState
 import com.example.ui.RelatedUiState
 import com.example.ui.RepeatMode
 import uniffi.ytm_core.Card
+import uniffi.ytm_core.LinkTarget
 import uniffi.ytm_core.LyricsSync
 import uniffi.ytm_core.SongRating
 import uniffi.ytm_core.Track
@@ -139,10 +143,15 @@ fun NowPlayingSheet(
   onSetAbStart: () -> Unit = {},
   onSetAbEnd: () -> Unit = {},
   onClearAbLoop: () -> Unit = {},
+  playlists: List<Card> = emptyList(),
+  onAddToPlaylist: (playlistId: String) -> Unit = {},
+  onCreatePlaylistWithTrack: (title: String) -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val spectrum by AudioFxStore.spectrum.collectAsStateWithLifecycle()
   var showLyrics by remember { mutableStateOf(false) }
+  var showSaveDialog by remember { mutableStateOf(false) }
+  var newPlaylistName by remember { mutableStateOf("") }
 
   // Smooth slider dragging state so finger scrubbing never fights the timer updates.
   var isDragging by remember { mutableStateOf(false) }
@@ -226,6 +235,15 @@ fun NowPlayingSheet(
 
           Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
+              onClick = { showSaveDialog = true },
+              modifier = Modifier.testTag("now_playing_save_playlist_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.PlaylistAdd,
+                contentDescription = "Simpan ke playlist",
+              )
+            }
+            IconButton(
               onClick = onOpenVideo,
               modifier = Modifier.testTag("now_playing_video_button"),
             ) {
@@ -262,6 +280,69 @@ fun NowPlayingSheet(
               )
             }
           }
+        }
+
+        if (showSaveDialog) {
+          AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text("Simpan ke Playlist") },
+            text = {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                  value = newPlaylistName,
+                  onValueChange = { newPlaylistName = it },
+                  label = { Text("Playlist baru") },
+                  singleLine = true,
+                  modifier = Modifier.fillMaxWidth().testTag("save_playlist_name_field"),
+                )
+                TextButton(
+                  onClick = {
+                    if (newPlaylistName.isNotBlank()) {
+                      onCreatePlaylistWithTrack(newPlaylistName.trim())
+                      newPlaylistName = ""
+                      showSaveDialog = false
+                    }
+                  },
+                  enabled = newPlaylistName.isNotBlank(),
+                  modifier = Modifier.testTag("save_playlist_create_button"),
+                ) { Text("Buat Playlist dari Lagu Ini") }
+                if (playlists.isNotEmpty()) {
+                  Text(
+                    text = "Atau tambahkan ke:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  playlists.forEach { card ->
+                    val pid = (card.target as? LinkTarget.Playlist)?.playlistId
+                    if (pid != null) {
+                      Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .clip(RoundedCornerShape(12.dp))
+                          .clickable {
+                            onAddToPlaylist(pid)
+                            showSaveDialog = false
+                          },
+                      ) {
+                        Text(
+                          text = card.title,
+                          style = MaterialTheme.typography.bodyMedium,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            confirmButton = {
+              TextButton(onClick = { showSaveDialog = false }) { Text("Tutup") }
+            },
+          )
         }
 
         Spacer(Modifier.height(12.dp))

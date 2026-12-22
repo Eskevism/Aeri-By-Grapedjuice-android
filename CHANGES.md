@@ -86,6 +86,11 @@ dari source code upstream:
   - Menambahkan loop A-B di `AeriViewModel`: `setAbLoopStart`, `setAbLoopEnd`, `clearAbLoop`, aturan minimal 1 detik, end dibatasi 0,5 detik sebelum akhir lagu, loop kembali ke A saat posisi mencapai B (tiap tick, bukan untuk tamu Jam), dan loop direset saat ganti lagu.
   - Chip `A`, `Set B`, dan `Hapus Loop` ditambahkan di Now Playing dekat seek bar.
 
+- **2026-12-22 — Kelola playlist pengguna (port `ytm::create_playlist`, `add_videos`, `delete_playlist`)**
+  - Modul Rust baru `ytm-core/src/playlists.rs` (`create`, `add_videos` dengan opsi duplikat, `delete`) memakai `Api::call(..., auth = true)` dan memeriksa status `SUCCEEDED`.
+  - FFI `CoreHandle` mendapat `createPlaylist`, `addToPlaylist`, `deletePlaylist` (stub UniFFI ikut disinkronkan); `CoreRepository` dan `AeriViewModel` (`createPlaylist`, `addToPlaylist`, `deletePlaylist`) memakainya.
+  - Now Playing mendapat tombol "Simpan ke playlist" dengan dialog: buat playlist baru dari lagu aktif atau tambahkan ke playlist yang ada; halaman detail playlist mendapat tombol "Hapus Playlist".
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

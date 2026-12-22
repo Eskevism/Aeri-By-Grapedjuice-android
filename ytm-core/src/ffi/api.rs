@@ -826,6 +826,51 @@ impl CoreHandle {
         catch(|| Ok(crate::playlist_export::export_csv(&detail)))
     }
 
+    /// Creates a private playlist on the signed-in account and returns its id.
+    pub fn create_playlist(
+        &self,
+        title: String,
+        video_ids: Vec<String>,
+    ) -> Result<String, CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(crate::playlists::create(
+                    &self.backend.api,
+                    &title,
+                    &video_ids,
+                ))
+                .map_err(map_err)
+        })
+    }
+
+    /// Adds songs to one of the account's playlists.
+    pub fn add_to_playlist(
+        &self,
+        playlist_id: String,
+        video_ids: Vec<String>,
+        skip_duplicates: bool,
+    ) -> Result<(), CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(crate::playlists::add_videos(
+                    &self.backend.api,
+                    &playlist_id,
+                    &video_ids,
+                    skip_duplicates,
+                ))
+                .map_err(map_err)
+        })
+    }
+
+    /// Deletes one of the account's playlists.
+    pub fn delete_playlist(&self, playlist_id: String) -> Result<(), CoreError> {
+        catch(|| {
+            self.rt
+                .block_on(crate::playlists::delete(&self.backend.api, &playlist_id))
+                .map_err(map_err)
+        })
+    }
+
     /// Lists songs saved for offline playback, newest first.
     pub fn offline_tracks(&self) -> Result<Vec<OfflineTrack>, CoreError> {
         catch(|| {

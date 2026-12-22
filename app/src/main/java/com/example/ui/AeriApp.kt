@@ -368,6 +368,7 @@ fun AeriApp(viewModel: AeriViewModel) {
                   onShufflePlay = { tracks -> viewModel.shufflePlay(tracks) },
                   onDownloadPlaylist = { detail -> viewModel.downloadPlaylist(detail.tracks) },
                   onExportPlaylist = { detail, asCsv -> viewModel.exportPlaylist(detail, asCsv) },
+                  onDeletePlaylist = { detail -> viewModel.deletePlaylist(detail) },
                   onTrackClick = { track, list -> viewModel.playTrack(track, list) },
                   onArtistClick = { artistId, artistName ->
                     viewModel.closeCollection()
@@ -565,6 +566,15 @@ fun AeriApp(viewModel: AeriViewModel) {
       onSetAbStart = { viewModel.setAbLoopStart() },
       onSetAbEnd = { viewModel.setAbLoopEnd() },
       onClearAbLoop = { viewModel.clearAbLoop() },
+      playlists = (libraryState as? LibraryUiState.Success)?.page?.playlists ?: emptyList(),
+      onAddToPlaylist = { playlistId ->
+        val track = viewModel.activeTrackOrNull()
+        if (track != null) viewModel.addToPlaylist(playlistId, track.videoId)
+      },
+      onCreatePlaylistWithTrack = { title ->
+        val track = viewModel.activeTrackOrNull()
+        viewModel.createPlaylist(title, if (track != null) listOf(track.videoId) else emptyList())
+      },
     )
   }
 

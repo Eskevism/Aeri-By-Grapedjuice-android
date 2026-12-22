@@ -1707,6 +1707,53 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  // ---------- Playlist pengguna (InnerTube bertanda tangan) ----------
+
+  fun createPlaylist(title: String, videoIds: List<String> = emptyList()) {
+    val name = title.trim()
+    if (name.isEmpty()) {
+      repository.postNotice("Nama playlist tidak boleh kosong.")
+      return
+    }
+    viewModelScope.launch {
+      repository.createPlaylist(name, videoIds)
+        .onSuccess {
+          repository.postNotice("Playlist \"$name\" dibuat.")
+          loadLibrary(force = true)
+        }
+        .onFailure { err ->
+          repository.postNotice("Gagal membuat playlist: ${err.message ?: "kesalahan tidak diketahui"}")
+        }
+    }
+  }
+
+  fun addToPlaylist(playlistId: String, videoId: String, skipDuplicates: Boolean = true) {
+    viewModelScope.launch {
+      repository.addToPlaylist(playlistId, listOf(videoId), skipDuplicates)
+        .onSuccess {
+          repository.postNotice("Lagu ditambahkan ke playlist.")
+          loadLibrary(force = true)
+        }
+        .onFailure { err ->
+          repository.postNotice("Gagal menambah ke playlist: ${err.message ?: "kesalahan tidak diketahui"}")
+        }
+    }
+  }
+
+  fun deletePlaylist(playlist: CollectionDetail) {
+    viewModelScope.launch {
+      repository.deletePlaylist(playlist.id)
+        .onSuccess {
+          repository.postNotice("Playlist \"${playlist.title}\" dihapus.")
+          closeCollection()
+          loadLibrary(force = true)
+        }
+        .onFailure { err ->
+          repository.postNotice("Gagal menghapus playlist: ${err.message ?: "kesalahan tidak diketahui"}")
+        }
+    }
+  }
+
   fun openOfflinePlaylist(detail: CollectionDetail) {
     collectionJob?.cancel()
     _collectionState.value = CollectionDetailState.Success(detail)

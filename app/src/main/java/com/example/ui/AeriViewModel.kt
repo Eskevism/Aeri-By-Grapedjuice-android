@@ -25,6 +25,7 @@ import com.example.playback.AudioFxStore
 import com.example.playback.PlaybackBridge
 import com.example.playback.PlaybackService
 import com.example.playback.YtmOkHttpFactory
+import com.example.scrobble.ScrobbleManager
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -322,6 +323,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     AudioFxStore.init(application)
+    ScrobbleManager.init(application)
     PlaybackBridge.attach(bridgeListener)
     repository.initialize()
     connectMediaController()
@@ -370,6 +372,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
         if (ctrl.isPlaying) {
           ensurePlayStarted()
           activePlayHeardMs = maxOf(activePlayHeardMs, pos)
+          ScrobbleManager.onProgress(activePlayTrack, activePlayHeardMs, dur)
           if (activePlayHeardMs - activePlaySavedMs >= 30_000L) {
             flushPlayProgress()
           }
@@ -914,6 +917,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     activePlayHeardMs = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
     activePlaySavedMs = activePlayHeardMs
     val heardAtStart = activePlayHeardMs
+    ScrobbleManager.onTrackStarted(track)
     playStarting = true
     viewModelScope.launch {
       repository.beginPlay(track).onSuccess { id ->
@@ -942,6 +946,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private fun finishActivePlay(ended: String) {
     val pos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
     activePlayHeardMs = maxOf(activePlayHeardMs, pos)
+    ScrobbleManager.onProgress(activePlayTrack, activePlayHeardMs, resolvedDurationMs(mediaController))
     val id = activePlayId
     val heard = activePlayHeardMs
     activePlayId = null

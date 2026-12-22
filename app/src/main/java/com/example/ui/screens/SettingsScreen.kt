@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,15 +38,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.CoreState
 import com.example.playback.AudioFxStore
+import com.example.scrobble.ScrobbleManager
 import com.example.ui.theme.ACCENT_PRESETS
 import com.example.ui.theme.FontChoice
 import com.example.ui.theme.ThemeMode
@@ -338,6 +347,127 @@ fun SettingsScreen(
               contentDescription = null,
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          }
+        }
+      }
+
+      // Scrobble integrations: ListenBrainz + Last.fm (upstream listenbrainz.rs / lastfm.rs)
+      item(key = "settings_scrobble") {
+        val context = LocalContext.current
+        val lbUser by ScrobbleManager.listenBrainzUser.collectAsStateWithLifecycle()
+        val lfUser by ScrobbleManager.lastFmUser.collectAsStateWithLifecycle()
+        val lfAuthUrl by ScrobbleManager.lastFmAuthUrl.collectAsStateWithLifecycle()
+        val status by ScrobbleManager.status.collectAsStateWithLifecycle()
+        var lbServer by remember { mutableStateOf("") }
+        var lbToken by remember { mutableStateOf("") }
+        var lfKey by remember { mutableStateOf("") }
+        var lfSecret by remember { mutableStateOf("") }
+
+        LaunchedEffect(lfAuthUrl) {
+          val url = lfAuthUrl ?: return@LaunchedEffect
+          runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+          }
+        }
+
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth().testTag("settings_scrobble_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "Scrobble (ListenBrainz & Last.fm)",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "ListenBrainz",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+              text = if (lbUser != null) "Terhubung: $lbUser" else "Belum terhubung",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (lbUser == null) {
+              OutlinedTextField(
+                value = lbToken,
+                onValueChange = { lbToken = it },
+                label = { Text("Token ListenBrainz") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+              )
+              OutlinedTextField(
+                value = lbServer,
+                onValueChange = { lbServer = it },
+                label = { Text("Server kustom (opsional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+              )
+              Button(onClick = { ScrobbleManager.connectListenBrainz(lbServer, lbToken) }) {
+                Text("Hubungkan ListenBrainz")
+              }
+            } else {
+              OutlinedButton(onClick = { ScrobbleManager.disconnectListenBrainz() }) {
+                Text("Putuskan ListenBrainz")
+              }
+            }
+            Text(
+              text = "Last.fm",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+              text = if (lfUser != null) "Terhubung: $lfUser" else "Belum terhubung",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (lfUser == null) {
+              OutlinedTextField(
+                value = lfKey,
+                onValueChange = { lfKey = it },
+                label = { Text("API key Last.fm") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+              )
+              OutlinedTextField(
+                value = lfSecret,
+                onValueChange = { lfSecret = it },
+                label = { Text("API secret Last.fm") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                  ScrobbleManager.setLastFmApi(lfKey, lfSecret)
+                  ScrobbleManager.connectLastFm()
+                }) {
+                  Text("Hubungkan Last.fm")
+                }
+                if (lfAuthUrl != null) {
+                  OutlinedButton(onClick = { ScrobbleManager.completeLastFm() }) {
+                    Text("Selesaikan")
+                  }
+                }
+              }
+            } else {
+              OutlinedButton(onClick = { ScrobbleManager.disconnectLastFm() }) {
+                Text("Putuskan Last.fm")
+              }
+            }
+            val msg = status
+            if (!msg.isNullOrBlank()) {
+              Text(
+                text = msg,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
         }
       }

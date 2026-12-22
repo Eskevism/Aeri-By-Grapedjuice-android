@@ -58,6 +58,11 @@ dari source code upstream:
   - Menambahkan font open-source Poppins (Regular/Medium/SemiBold/Bold) dan Bebas Neue ke `res/font/`; `Type.kt`/`Theme.kt` kini membangun skema warna dari aksen pilihan, tipografi dinamis, dan bentuk sudut dinamis.
   - `SettingsScreen` mendapat kartu "Tampilan" untuk mengubah semua opsi di atas; `MainActivity` menginisialisasi `ThemeStore` dan `AudioFxStore`.
 
+- **2026-12-22 — Scrobble Last.fm & ListenBrainz (`ScrobbleManager`)**
+  - Menambahkan `app/.../scrobble/ScrobbleManager.kt` (port `listenbrainz.rs` + `lastfm.rs`): `now playing` saat lagu mulai, scrobble setelah setengah durasi atau 4 menit (lagu < 30 dtk diabaikan), antrean offline persisten (`lb_queue`/`lf_queue`), batching (100 listen LB, 50 scrobble Last.fm), tanda tangan MD5 Last.fm, validasi token/server kustom ListenBrainz, dan auto-signout saat token/sesi dicabut.
+  - `AeriViewModel` memanggil hook saat play dimulai, tiap tick progres, dan saat play berakhir.
+  - `SettingsScreen` mendapat kartu "Scrobble" untuk menghubungkan/memutuskan ListenBrainz (token + server opsional) dan Last.fm (API key/secret + alur izin browser + tombol Selesaikan).
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

@@ -993,7 +993,7 @@ private fun LyricsPanel(
                   .padding(vertical = 4.dp, horizontal = 4.dp),
               ) {
                 Text(
-                  text = karaokeText ?: displayText,
+                  text = karaokeText ?: androidx.compose.ui.text.AnnotatedString(displayText),
                   style = if (isActive) {
                     MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                   } else {

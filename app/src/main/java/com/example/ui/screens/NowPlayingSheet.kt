@@ -1284,6 +1284,7 @@ fun RelatedSheet(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommentsSheet(
   state: CommentsUiState,

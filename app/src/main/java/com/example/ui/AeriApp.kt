@@ -628,6 +628,7 @@ fun AeriApp(viewModel: AeriViewModel) {
       onSetAbEnd = { viewModel.setAbLoopEnd() },
       onClearAbLoop = { viewModel.clearAbLoop() },
       playlists = (libraryState as? LibraryUiState.Success)?.page?.playlists ?: emptyList(),
+      onRequestPlaylists = { viewModel.loadLibrary() },
       onAddToPlaylist = { playlistId ->
         val track = viewModel.activeTrackOrNull()
         if (track != null) viewModel.addToPlaylist(playlistId, track.videoId)
@@ -670,6 +671,7 @@ fun AeriApp(viewModel: AeriViewModel) {
       state = commentsState,
       onDismiss = { showCommentsSheet = false },
       onRetry = { viewModel.loadComments(force = true) },
+      onLoadMore = { viewModel.loadMoreComments() },
     )
   }
 

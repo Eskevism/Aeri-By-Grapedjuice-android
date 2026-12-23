@@ -230,11 +230,21 @@ pub enum LyricsSync {
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct LyricPart {
+    pub start_ms: i32,
+    pub end_ms: i32,
+    pub text: String,
+    pub background: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct LyricLine {
     pub start_ms: i32,
     pub end_ms: i32,
     pub text: String,
     pub instrumental: bool,
+    #[serde(default)]
+    pub parts: Vec<LyricPart>,
 }
 
 #[derive(Debug, Clone, uniffi::Record, serde::Serialize, serde::Deserialize)]
@@ -352,6 +362,13 @@ pub struct SongComment {
     pub text: String,
     pub like_count: String,
     pub published: String,
+}
+
+/// One page of a song's comments, with whether another page follows.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CommentsPage {
+    pub comments: Vec<SongComment>,
+    pub has_more: bool,
 }
 
 /// Editable ID3v2 fields of a downloaded audio file.

@@ -117,6 +117,12 @@ dari source code upstream:
   - FFI `songComments`/`songCommentsMore` + tipe `SongComment` (stub sinkron), `CoreRepository`, `AeriViewModel` (`commentsState`, `loadComments`).
   - Tombol komentar di Now Playing membuka `CommentsSheet` (daftar komentar: penulis, isi, jumlah suka, waktu).
 
+- **2026-12-23 — Rapikan picker playlist, karaoke, komentar lanjutan, gapless**
+  - Picker "Simpan ke Playlist" kini hanya menampilkan playlist milik akun (`PL…`, sesuai `playlists_to_add_to` upstream), memuat ulang daftar saat dialog dibuka, dan menampilkan pesan bila belum ada playlist.
+  - Lirik: FFI `LyricLine` mendapat `parts` (`LyricPart`: `start_ms`, `end_ms`, `text`, `background`); lirik word-synced memakai waktu asli tiap kata, lirik line-synced membagi durasi baris ke kata-kata menurut panjang huruf (port `spread` upstream). Highlight karaoke di `NowPlayingSheet` hanya menyalakan kata mulai waktu mulainya, dengan warna bertahap sampai kata selesai.
+  - Komentar: `songComments`/`songCommentsMore` kini mengembalikan `CommentsPage` (`comments`, `has_more`) dan menyimpan token halaman berikutnya di `CoreHandle`; `CoreRepository.songCommentsMore`, `AeriViewModel.loadMoreComments`, dan tombol "Muat Lebih Banyak Komentar" (dengan status memuat/coba lagi) di `CommentsSheet`.
+  - Gapless: `AeriViewModel` me-resolve lagu berikutnya 4 detik sebelum akhir lalu menambahkannya ke antrean Media3 untuk sambung tanpa jeda; saat gapless mati tidak ada antrean awal dan lagu berikutnya mulai setelah jeda singkat 350 ms. Antrean prefetch dibersihkan saat ganti lagu/acak/ulang/hapus antrean.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

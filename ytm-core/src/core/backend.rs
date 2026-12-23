@@ -20,8 +20,8 @@ use crate::core::ytm;
 use crate::core::ytmapi::Api;
 use crate::ffi::types::{
     ArtistPage, AudioCodec, AudioQualityPref, Card, CollectionDetail, CollectionKind, ExplorePage,
-    LibraryPage, LinkTarget, LyricLine, LyricsResult, LyricsSync, MoodItem, ResolvedAudio, Shelf,
-    ShelfKind, SkipSegment, SongRating, StreamOrigin, Track,
+    LibraryPage, LinkTarget, LyricLine, LyricPart, LyricsResult, LyricsSync, MoodItem, ResolvedAudio,
+    Shelf, ShelfKind, SkipSegment, SongRating, StreamOrigin, Track,
 };
 
 const REFUSAL_KEPT: Duration = Duration::from_secs(10 * 60);
@@ -627,17 +627,57 @@ fn lyrics_to_ffi(l: lyrics::Lyrics) -> LyricsResult {
         lyrics::Sync::Line => LyricsSync::Line,
         lyrics::Sync::Word => LyricsSync::Word,
     };
+    let starts: Vec<i32> = l.lines.iter().map(|line| line.start).collect();
     let lines = l
         .lines
         .into_iter()
-        .map(|line| {
+        .enumerate()
+        .map(|(i, line)| {
             let end_ms = line.end();
             let text = line.display_text();
+            let mut parts: Vec<LyricPart> = line
+                .parts
+                .iter()
+                .map(|p| LyricPart {
+                    start_ms: p.start,
+                    end_ms: p.start.saturating_add(p.dur.max(0)),
+                    text: p.text.clone(),
+                    background: p.bg,
+                })
+                .collect();
+            if !line.instrumental && sync != LyricsSync::None && !text.is_empty() {
+                let joined: String = parts
+                    .iter()
+                    .map(|p| p.text.as_str())
+                    .collect::<String>()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if parts.is_empty() || joined != text {
+                    // Line-synced lyrics (or parts that do not cover the shown text):
+                    // share the line's time between its words by character length.
+                    let dur = if line.dur > 0 {
+                        line.dur
+                    } else {
+                        starts
+                            .get(i + 1)
+                            .map(|next| next - line.start)
+                            .filter(|d| *d > 0)
+                            .unwrap_or_else(|| {
+                                (text.split_whitespace().count() as i32 * 400).max(800)
+                            })
+                    };
+                    parts = spread_parts(&text, line.start, dur);
+                }
+            } else {
+                parts.clear();
+            }
             LyricLine {
                 start_ms: line.start,
                 end_ms,
                 text,
                 instrumental: line.instrumental,
+                parts,
             }
         })
         .collect();
@@ -647,4 +687,34 @@ fn lyrics_to_ffi(l: lyrics::Lyrics) -> LyricsResult {
         lines,
         songwriters: l.songwriters,
     }
+}
+
+/// Splits a line's text into word parts across `start..start+dur`, weighted by the
+/// characters of each word (spaces stay with the word before them, as upstream does).
+fn spread_parts(text: &str, start: i32, dur: i32) -> Vec<LyricPart> {
+    let mut words: Vec<String> = Vec::new();
+    for w in text.split_inclusive(char::is_whitespace) {
+        match words.last_mut() {
+            Some(last) if w.trim().is_empty() || last.trim().is_empty() => last.push_str(w),
+            _ => words.push(w.to_owned()),
+        }
+    }
+    let weight = |w: &str| w.trim().chars().count() as i64;
+    let total = words.iter().map(|w| weight(w)).sum::<i64>().max(1);
+    let at = |done: i64| start + ((i64::from(dur.max(0)) * done) / total) as i32;
+    let mut done = 0i64;
+    words
+        .into_iter()
+        .map(|w| {
+            let from = at(done);
+            done += weight(&w);
+            let to = at(done).max(from);
+            LyricPart {
+                start_ms: from,
+                end_ms: to,
+                text: w,
+                background: false,
+            }
+        })
+        .collect()
 }

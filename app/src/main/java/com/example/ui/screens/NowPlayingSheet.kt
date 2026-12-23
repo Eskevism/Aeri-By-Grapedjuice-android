@@ -7,6 +7,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +86,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -152,12 +155,17 @@ fun NowPlayingSheet(
   onAddToPlaylist: (playlistId: String) -> Unit = {},
   onCreatePlaylistWithTrack: (title: String) -> Unit = {},
   onOpenComments: () -> Unit = {},
+  onRequestPlaylists: () -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val spectrum by AudioFxStore.spectrum.collectAsStateWithLifecycle()
   var showLyrics by remember { mutableStateOf(false) }
   var showSaveDialog by remember { mutableStateOf(false) }
   var newPlaylistName by remember { mutableStateOf("") }
+
+  LaunchedEffect(showSaveDialog) {
+    if (showSaveDialog) onRequestPlaylists()
+  }
 
   // Smooth slider dragging state so finger scrubbing never fights the timer updates.
   var isDragging by remember { mutableStateOf(false) }
@@ -302,7 +310,10 @@ fun NowPlayingSheet(
             onDismissRequest = { showSaveDialog = false },
             title = { Text("Simpan ke Playlist") },
             text = {
-              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+              ) {
                 OutlinedTextField(
                   value = newPlaylistName,
                   onValueChange = { newPlaylistName = it },
@@ -321,13 +332,19 @@ fun NowPlayingSheet(
                   enabled = newPlaylistName.isNotBlank(),
                   modifier = Modifier.testTag("save_playlist_create_button"),
                 ) { Text("Buat Playlist dari Lagu Ini") }
-                if (playlists.isNotEmpty()) {
+                // Only the account's own playlists (PL…) can take songs; Liked Music,
+                // mixes and other auto lists are left out (as upstream playlists_to_add_to).
+                val savablePlaylists = playlists.filter { card ->
+                  val pid = (card.target as? LinkTarget.Playlist)?.playlistId
+                  pid != null && pid.startsWith("PL")
+                }
+                if (savablePlaylists.isNotEmpty()) {
                   Text(
                     text = "Atau tambahkan ke:",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
-                  playlists.forEach { card ->
+                  savablePlaylists.forEach { card ->
                     val pid = (card.target as? LinkTarget.Playlist)?.playlistId
                     if (pid != null) {
                       Surface(
@@ -341,16 +358,32 @@ fun NowPlayingSheet(
                             showSaveDialog = false
                           },
                       ) {
-                        Text(
-                          text = card.title,
-                          style = MaterialTheme.typography.bodyMedium,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        )
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                          Text(
+                            text = card.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                          if (card.subtitle.isNotBlank()) {
+                            Text(
+                              text = card.subtitle,
+                              style = MaterialTheme.typography.labelSmall,
+                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                          }
+                        }
                       }
                     }
                   }
+                } else {
+                  Text(
+                    text = "Belum ada playlist milikmu. Buat playlist baru di atas.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
                 }
               }
             },
@@ -972,24 +1005,50 @@ private fun LyricsPanel(
             val displayText = if (line.instrumental) "♪ ♪ ♪" else line.text
             val romanLine = if (showExtra) extras?.roman?.getOrNull(index) else null
             val transLine = if (showExtra) extras?.trans?.getOrNull(index) else null
-            // Karaoke highlight: words of the active line light up with the playback position.
+            // Karaoke highlight: each word starts lighting only when its own time comes,
+            // using word timings from the core (real word-synced timings, or the line's
+            // time shared between its words by length for line-synced lyrics).
             val karaokeText = if (isActive && synced && karaoke && !line.instrumental && line.text.isNotBlank()) {
-              val lineStart = line.startMs.toLong()
-              val nextStart = result.lines.getOrNull(index + 1)?.startMs?.toLong() ?: 0L
-              val lineEnd = maxOf(line.endMs.toLong(), nextStart).coerceAtLeast(lineStart + 1L)
-              val frac = ((positionMs - lineStart).toFloat() / (lineEnd - lineStart).toFloat()).coerceIn(0f, 1f)
-              val words = displayText.split(" ")
-              val lit = frac * words.size
+              val dimColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+              val accentColor = MaterialTheme.colorScheme.primary
+              val segments: List<Triple<Long, Long, String>> = if (line.parts.isNotEmpty()) {
+                line.parts.map { Triple(it.startMs.toLong(), it.endMs.toLong(), it.text) }
+              } else {
+                // Fallback if the native core sent no word timings for this line.
+                val lineStart = line.startMs.toLong()
+                val nextStart = result.lines.getOrNull(index + 1)?.startMs?.toLong()
+                val words = displayText.split(" ")
+                val lineEnd = line.endMs.toLong().takeIf { it > lineStart }
+                  ?: nextStart?.takeIf { it > lineStart }
+                  ?: (lineStart + (words.size * 400L).coerceAtLeast(800L))
+                val total = words.sumOf { it.length }.coerceAtLeast(1)
+                var done = 0
+                words.mapIndexed { wi, w ->
+                  val from = lineStart + (lineEnd - lineStart) * done / total
+                  done += w.length
+                  val to = (lineStart + (lineEnd - lineStart) * done / total).coerceAtLeast(from)
+                  Triple(from, to, if (wi < words.lastIndex) "$w " else w)
+                }
+              }
               buildAnnotatedString {
-                words.forEachIndexed { wi, w ->
-                  if (wi > 0) append(" ")
-                  val color = when {
-                    wi < lit.toInt() -> MaterialTheme.colorScheme.primary
-                    wi == lit.toInt() -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                segments.forEach { (startMs, endMs, word) ->
+                  val progress = when {
+                    positionMs < startMs -> 0f
+                    endMs <= startMs || positionMs >= endMs -> 1f
+                    else -> ((positionMs - startMs).toFloat() / (endMs - startMs).toFloat()).coerceIn(0f, 1f)
                   }
-                  withStyle(SpanStyle(color = color, fontWeight = if (wi == lit.toInt()) FontWeight.Bold else FontWeight.SemiBold)) {
-                    append(w)
+                  val color = when {
+                    progress >= 1f -> accentColor
+                    progress <= 0f -> dimColor
+                    else -> lerp(dimColor, accentColor, progress)
+                  }
+                  withStyle(
+                    SpanStyle(
+                      color = color,
+                      fontWeight = if (progress > 0f) FontWeight.Bold else FontWeight.SemiBold,
+                    ),
+                  ) {
+                    append(word)
                   }
                 }
               }
@@ -1290,6 +1349,7 @@ fun CommentsSheet(
   state: CommentsUiState,
   onDismiss: () -> Unit,
   onRetry: () -> Unit,
+  onLoadMore: () -> Unit,
 ) {
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -1358,7 +1418,8 @@ fun CommentsSheet(
         }
 
         is CommentsUiState.Success -> {
-          if (state.comments.isEmpty()) {
+          val showMoreFooter = state.hasMore || state.loadingMore || state.loadMoreError != null
+          if (state.comments.isEmpty() && !showMoreFooter) {
             Box(
               modifier = Modifier.fillMaxWidth().padding(32.dp),
               contentAlignment = Alignment.Center,
@@ -1377,7 +1438,7 @@ fun CommentsSheet(
             ) {
               itemsIndexed(
                 items = state.comments,
-                key = { index, c -> "comment_${index}_${c.author}_${c.published}" },
+                key = { index, c -> "comment_${index}_${c.author.hashCode()}_${c.text.hashCode()}" },
               ) { _, comment ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                   Text(
@@ -1399,6 +1460,37 @@ fun CommentsSheet(
                       style = MaterialTheme.typography.labelSmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                  }
+                }
+              }
+              if (showMoreFooter) {
+                item(key = "comments_more") {
+                  Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    if (state.loadMoreError != null && !state.loadingMore) {
+                      Text(
+                        text = state.loadMoreError,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                      )
+                    }
+                    when {
+                      state.loadingMore -> CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                      )
+                      state.hasMore -> TextButton(
+                        onClick = onLoadMore,
+                        modifier = Modifier.testTag("comments_load_more_button"),
+                      ) {
+                        Text(if (state.loadMoreError != null) "Coba Muat Lagi" else "Muat Lebih Banyak Komentar")
+                      }
+                    }
                   }
                 }
               }

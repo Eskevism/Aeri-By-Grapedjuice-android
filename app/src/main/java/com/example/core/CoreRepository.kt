@@ -15,6 +15,7 @@ import uniffi.ytm_core.AudioLimiter
 import uniffi.ytm_core.AudioQualityPref
 import uniffi.ytm_core.AudioReverb
 import uniffi.ytm_core.CollectionDetail
+import uniffi.ytm_core.CommentsPage
 import uniffi.ytm_core.CoreConfig
 import uniffi.ytm_core.CoreEvent
 import uniffi.ytm_core.CoreException
@@ -421,9 +422,14 @@ class CoreRepository(context: Context) : EventListener {
       .recoverCatching { throw friendlyError(it) }
   }
 
-  suspend fun songComments(videoId: String): Result<List<SongComment>?> = withContext(Dispatchers.IO) {
+  suspend fun songComments(videoId: String): Result<CommentsPage?> = withContext(Dispatchers.IO) {
     val core = handle ?: return@withContext Result.failure(unavailableCoreError())
     runCatching { core.songComments(videoId) }.recoverCatching { throw friendlyError(it) }
+  }
+
+  suspend fun songCommentsMore(videoId: String): Result<CommentsPage> = withContext(Dispatchers.IO) {
+    val core = handle ?: return@withContext Result.failure(unavailableCoreError())
+    runCatching { core.songCommentsMore(videoId) }.recoverCatching { throw friendlyError(it) }
   }
 
   suspend fun readFileTags(filePath: String): Result<FileTags> = withContext(Dispatchers.IO) {

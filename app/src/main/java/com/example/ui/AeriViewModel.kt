@@ -144,7 +144,13 @@ sealed interface RelatedUiState {
 sealed interface CommentsUiState {
   data object Idle : CommentsUiState
   data class Loading(val videoId: String) : CommentsUiState
-  data class Success(val videoId: String, val comments: List<SongComment>) : CommentsUiState
+  data class Success(
+    val videoId: String,
+    val comments: List<SongComment>,
+    val hasMore: Boolean = false,
+    val loadingMore: Boolean = false,
+    val loadMoreError: String? = null,
+  ) : CommentsUiState
   data object Off : CommentsUiState
   data class Error(val videoId: String, val message: String) : CommentsUiState
 }
@@ -239,6 +245,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private val _commentsState = MutableStateFlow<CommentsUiState>(CommentsUiState.Idle)
   val commentsState: StateFlow<CommentsUiState> = _commentsState.asStateFlow()
   private var commentsJob: Job? = null
+  private var commentsMoreJob: Job? = null
 
   private val _historyState = MutableStateFlow<List<HistoryEntry>>(emptyList())
   val historyState: StateFlow<List<HistoryEntry>> = _historyState.asStateFlow()
@@ -313,6 +320,19 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private var crossfadeArmedVideoId: String? = null
   private var crossfadeJob: Job? = null
 
+  // Gapless: the next song is resolved ahead and queued in Media3, so the player hands
+  // over without a gap. With gapless off the queue is left alone and the end waits a beat.
+  private data class PrefetchedNext(
+    val videoId: String,
+    val track: Track,
+    val stream: ResolvedAudio,
+    val queueIndex: Int,
+  )
+  private var prefetchedNext: PrefetchedNext? = null
+  private var prefetchJob: Job? = null
+  private var prefetchingVideoId: String? = null
+  private var pendingAdvanceJob: Job? = null
+
   private val bridgeListener = object : PlaybackBridge.Listener {
     override fun hasNext(): Boolean = hasNextTrack()
     override fun hasPrevious(): Boolean = hasPreviousTrack()
@@ -345,10 +365,24 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       }
     }
 
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+      val prefetched = prefetchedNext
+      if (
+        reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+        prefetched != null &&
+        mediaItem?.mediaId == prefetched.videoId
+      ) {
+        promotePrefetched(prefetched)
+        return
+      }
+      updatePlayerState()
+    }
+
     override fun onPlaybackStateChanged(playbackState: Int) {
       updatePlayerState()
       if (playbackState == Player.STATE_ENDED) {
         finishActivePlay("done")
+        clearPrefetch(removeQueued = false)
         if (repeatMode == RepeatMode.ONE) {
           activeTrack?.let { pendingPlayTrack = it }
           mediaController?.let { ctrl ->
@@ -356,7 +390,17 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
             ctrl.play()
           }
         } else if (hasNextTrack()) {
-          playNext()
+          if (PlaybackOptionsStore.gapless()) {
+            playNext()
+          } else {
+            // Gapless off: leave a short silent gap before the next song starts.
+            pendingAdvanceJob?.cancel()
+            pendingAdvanceJob = viewModelScope.launch {
+              delay(350L)
+              pendingAdvanceJob = null
+              if (mediaController?.playbackState == Player.STATE_ENDED) playNext()
+            }
+          }
         } else {
           stopProgressTicker()
         }
@@ -453,6 +497,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
         if (ctrl.isPlaying) {
           ensurePlayStarted()
           maybeStartCrossfade(ctrl, pos, dur)
+          syncPrefetch(ctrl, pos, dur)
           activePlayHeardMs = maxOf(activePlayHeardMs, pos)
           ScrobbleManager.onProgress(activePlayTrack, activePlayHeardMs, dur)
           if (activePlayHeardMs - activePlaySavedMs >= 30_000L) {
@@ -847,6 +892,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   fun removeFromQueue(index: Int) {
     if (index !in queue.indices) return
     val removed = queue[index]
+    clearPrefetch(removeQueued = true)
     val mutable = queue.toMutableList()
     mutable.removeAt(index)
     queue = mutable
@@ -865,6 +911,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   fun toggleShuffle() {
     val current = activeTrack
+    clearPrefetch(removeQueued = true)
     shuffleEnabled = !shuffleEnabled
     if (queue.size > 1 && current != null) {
       if (shuffleEnabled) {
@@ -883,6 +930,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun cycleRepeatMode() {
+    clearPrefetch(removeQueued = true)
     repeatMode = when (repeatMode) {
       RepeatMode.OFF -> RepeatMode.ALL
       RepeatMode.ALL -> RepeatMode.ONE
@@ -939,6 +987,9 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun resolveAndPlay(track: Track, resumePositionMs: Long) {
     finishActivePlay("changed")
+    pendingAdvanceJob?.cancel()
+    pendingAdvanceJob = null
+    clearPrefetch(removeQueued = false)
     if (_abLoop.value?.videoId != track.videoId) _abLoop.value = null
     pendingPlayTrack = track
     activeTrack = track
@@ -976,24 +1027,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
         if (cached != null && File(cached.filePath).isFile) cached else null
       }
       if (offline != null) {
-        val localStream = ResolvedAudio(
-          videoId = track.videoId,
-          url = Uri.fromFile(File(offline.filePath)).toString(),
-          userAgent = "",
-          mimeType = offline.mimeType,
-          codec = when {
-            offline.mimeType.contains("webm", ignoreCase = true) ||
-              offline.mimeType.contains("opus", ignoreCase = true) -> AudioCodec.OPUS
-            offline.mimeType.contains("mp4", ignoreCase = true) ||
-              offline.mimeType.contains("m4a", ignoreCase = true) -> AudioCodec.AAC
-            else -> AudioCodec.UNKNOWN
-          },
-          bitrateBps = 0u,
-          origin = StreamOrigin.IOS_PRODUCER,
-          isHls = false,
-          loudnessDb = null,
-          expiresAtSecs = null,
-        )
+        val localStream = offlineResolvedAudio(track, offline.filePath, offline.mimeType)
         activeStream = localStream
         _playerState.value = _playerState.value.copy(
           isResolving = false,
@@ -1081,14 +1115,21 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
     YtmOkHttpFactory.setActiveUserAgent(stream.userAgent)
+    ctrl.setMediaItem(buildMediaItem(track, stream), resumePositionMs)
+    ctrl.prepare()
+    ctrl.play()
+    if (_jamState.value.active && !_jamState.value.isHost && jamDesiredPlaying == false) {
+      ctrl.pause()
+    }
+  }
 
+  private fun buildMediaItem(track: Track, stream: ResolvedAudio): MediaItem {
     val extras = Bundle().apply {
       putString(PlaybackService.EXTRA_USER_AGENT, stream.userAgent)
       putBoolean(PlaybackService.EXTRA_IS_HLS, stream.isHls)
       putString(PlaybackService.EXTRA_ORIGIN, stream.origin.name)
       stream.loudnessDb?.let { putFloat(PlaybackService.EXTRA_LOUDNESS_DB, it) }
     }
-
     val metadata = MediaMetadata.Builder()
       .setTitle(track.title)
       .setArtist(track.artist.ifBlank { "YouTube Music" })
@@ -1096,22 +1137,34 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       .setArtworkUri(track.thumbnailUrl?.let { Uri.parse(it) })
       .setExtras(extras)
       .build()
-
     val mimeType = if (stream.isHls) MimeTypes.APPLICATION_M3U8 else stream.mimeType
-    val mediaItem = MediaItem.Builder()
+    return MediaItem.Builder()
       .setMediaId(track.videoId)
       .setUri(stream.url)
       .setMimeType(mimeType)
       .setMediaMetadata(metadata)
       .build()
-
-    ctrl.setMediaItem(mediaItem, resumePositionMs)
-    ctrl.prepare()
-    ctrl.play()
-    if (_jamState.value.active && !_jamState.value.isHost && jamDesiredPlaying == false) {
-      ctrl.pause()
-    }
   }
+
+  private fun offlineResolvedAudio(track: Track, filePath: String, mimeType: String): ResolvedAudio =
+    ResolvedAudio(
+      videoId = track.videoId,
+      url = Uri.fromFile(File(filePath)).toString(),
+      userAgent = "",
+      mimeType = mimeType,
+      codec = when {
+        mimeType.contains("webm", ignoreCase = true) ||
+          mimeType.contains("opus", ignoreCase = true) -> AudioCodec.OPUS
+        mimeType.contains("mp4", ignoreCase = true) ||
+          mimeType.contains("m4a", ignoreCase = true) -> AudioCodec.AAC
+        else -> AudioCodec.UNKNOWN
+      },
+      bitrateBps = 0u,
+      origin = StreamOrigin.IOS_PRODUCER,
+      isHls = false,
+      loudnessDb = null,
+      expiresAtSecs = null,
+    )
 
   private fun ensurePlayStarted() {
     if (activePlayId != null || playStarting) return
@@ -1213,7 +1266,139 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
   private fun hasNextTransition(): Boolean =
     hasNextTrack() || (repeatMode == RepeatMode.ALL && queue.isNotEmpty())
 
+  private fun nextQueueIndex(): Int? = when {
+    queue.isEmpty() -> null
+    queueIndex in 0 until queue.lastIndex -> queueIndex + 1
+    repeatMode == RepeatMode.ALL -> 0
+    else -> null
+  }
+
+  /** Resolves the next song near the end of the current one and queues it for gapless handoff. */
+  private fun syncPrefetch(ctrl: MediaController, pos: Long, dur: Long) {
+    val gaplessOn = PlaybackOptionsStore.gapless() && PlaybackOptionsStore.crossfadeMs() <= 0L
+    val nextIdx = nextQueueIndex()
+    val nextTrack = nextIdx?.let { queue.getOrNull(it) }
+    val queued = prefetchedNext
+    if (queued != null) {
+      val stale = !gaplessOn || repeatMode == RepeatMode.ONE ||
+        nextIdx != queued.queueIndex || nextTrack?.videoId != queued.videoId
+      if (stale) clearPrefetch(removeQueued = true)
+      return
+    }
+    if (!gaplessOn || repeatMode == RepeatMode.ONE) {
+      if (prefetchingVideoId != null) clearPrefetch(removeQueued = false)
+      return
+    }
+    if (prefetchJob?.isActive == true || prefetchingVideoId != null) return
+    val track = activeTrack ?: return
+    if (ctrl.currentMediaItem?.mediaId != track.videoId) return
+    val jam = _jamState.value
+    if (jam.active && !jam.isHost) return
+    if (dur <= 0L || pos <= 0L || !hasNextTrack()) return
+    val remaining = dur - pos
+    if (remaining <= 0L || remaining > 4_000L) return
+    val idx = nextIdx ?: return
+    val following = nextTrack ?: return
+    if (queue.size <= 1 && following.videoId == track.videoId) return
+    prefetchingVideoId = following.videoId
+    prefetchJob = viewModelScope.launch {
+      val offline = withContext(Dispatchers.IO) {
+        val cached = _offlineTracks.value.firstOrNull { it.track.videoId == following.videoId }
+        if (cached != null && File(cached.filePath).isFile) cached else null
+      }
+      val stream: ResolvedAudio? = if (offline != null) {
+        offlineResolvedAudio(following, offline.filePath, offline.mimeType)
+      } else {
+        repository.resolveAudio(following.videoId).getOrNull()
+      }
+      if (prefetchingVideoId != following.videoId) return@launch
+      prefetchingVideoId = null
+      if (stream == null) return@launch
+      if (!PlaybackOptionsStore.gapless() || PlaybackOptionsStore.crossfadeMs() > 0L) return@launch
+      if (activeTrack?.videoId != track.videoId) return@launch
+      if (nextQueueIndex() != idx || queue.getOrNull(idx)?.videoId != following.videoId) return@launch
+      val ctrlNow = mediaController ?: return@launch
+      if (ctrlNow.playbackState != Player.STATE_READY && ctrlNow.playbackState != Player.STATE_BUFFERING) return@launch
+      if (ctrlNow.mediaItemCount > ctrlNow.currentMediaItemIndex + 1) return@launch
+      prefetchedNext = PrefetchedNext(following.videoId, following, stream, idx)
+      runCatching { ctrlNow.addMediaItem(buildMediaItem(following, stream)) }
+    }
+  }
+
+  private fun clearPrefetch(removeQueued: Boolean) {
+    prefetchJob?.cancel()
+    prefetchJob = null
+    prefetchingVideoId = null
+    val had = prefetchedNext != null
+    prefetchedNext = null
+    if (!removeQueued || !had) return
+    val ctrl = mediaController ?: return
+    val from = ctrl.currentMediaItemIndex + 1
+    val count = ctrl.mediaItemCount
+    if (count > from) runCatching { ctrl.removeMediaItems(from, count) }
+  }
+
+  /** The queued next song started on its own: make it the active track. */
+  private fun promotePrefetched(prefetched: PrefetchedNext) {
+    prefetchedNext = null
+    prefetchJob?.cancel()
+    prefetchJob = null
+    prefetchingVideoId = null
+    pendingAdvanceJob?.cancel()
+    pendingAdvanceJob = null
+    crossfadeArmedVideoId = null
+    finishActivePlay("done")
+    queueIndex = prefetched.queueIndex
+    hlsRetryForVideoId = null
+    pendingPlayTrack = prefetched.track
+    activeTrack = prefetched.track
+    activeStream = prefetched.stream
+    if (_abLoop.value?.videoId != prefetched.track.videoId) _abLoop.value = null
+    _playerState.value = _playerState.value.copy(
+      isResolving = false,
+      isBuffering = false,
+      currentVideoId = prefetched.track.videoId,
+      title = prefetched.track.title,
+      subtitle = prefetched.track.artist.ifBlank { "YouTube Music" },
+      artistId = prefetched.track.artistId,
+      artworkUrl = prefetched.track.thumbnailUrl,
+      qualityBadge = formatQualityBadge(prefetched.stream),
+      positionMs = 0L,
+      durationMs = prefetched.track.durationSecs?.toLong()?.times(1000L) ?: 0L,
+      queue = queue,
+      queueIndex = queueIndex,
+      shuffleEnabled = shuffleEnabled,
+      repeatMode = repeatMode,
+      hasNext = hasNextTrack(),
+      hasPrevious = hasPreviousTrack(),
+    )
+    loadLyricsFor(prefetched.track)
+    loadHeatmapFor(prefetched.track)
+    _ratingState.value = SongRating.NONE
+    viewModelScope.launch {
+      repository.songRating(prefetched.track.videoId).onSuccess { rating ->
+        if (activeTrack?.videoId == prefetched.track.videoId) _ratingState.value = rating
+      }
+    }
+    if (mediaController?.isPlaying == true) ensurePlayStarted()
+    // Drop the finished item from Media3's queue so the list never grows past two.
+    val ctrl = mediaController
+    if (ctrl != null) {
+      val finished = ctrl.currentMediaItemIndex
+      if (finished > 0) {
+        viewModelScope.launch {
+          delay(50L)
+          if (mediaController === ctrl && ctrl.currentMediaItemIndex == finished && activeTrack?.videoId == prefetched.track.videoId) {
+            runCatching { ctrl.removeMediaItems(0, finished) }
+          }
+        }
+      }
+    }
+  }
+
   fun playNext() {
+    pendingAdvanceJob?.cancel()
+    pendingAdvanceJob = null
     crossfadeArmedVideoId = null
     crossfadeJob?.cancel()
     mediaController?.let { runCatching { it.volume = 1f } }
@@ -1222,12 +1407,8 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       jamClient?.request(JamCmd.Skip)
       return
     }
-    if (queue.isEmpty()) return
-    val nextIdx = when {
-      queueIndex in 0 until queue.lastIndex -> queueIndex + 1
-      repeatMode == RepeatMode.ALL -> 0
-      else -> return
-    }
+    val nextIdx = nextQueueIndex() ?: return
+    clearPrefetch(removeQueued = false)
     queueIndex = nextIdx
     hlsRetryForVideoId = null
     resolveAndPlay(queue[queueIndex], resumePositionMs = 0L)
@@ -1617,18 +1798,50 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       if (current is CommentsUiState.Loading && current.videoId == videoId) return
     }
     commentsJob?.cancel()
+    commentsMoreJob?.cancel()
     _commentsState.value = CommentsUiState.Loading(videoId)
     commentsJob = viewModelScope.launch {
       repository.songComments(videoId)
-        .onSuccess { list ->
+        .onSuccess { page ->
           _commentsState.value = when {
-            list == null -> CommentsUiState.Off
-            list.isEmpty() -> CommentsUiState.Success(videoId, emptyList())
-            else -> CommentsUiState.Success(videoId, list)
+            page == null -> CommentsUiState.Off
+            else -> CommentsUiState.Success(videoId, page.comments, hasMore = page.hasMore)
           }
         }
         .onFailure { err ->
           _commentsState.value = CommentsUiState.Error(videoId, err.message ?: "Gagal memuat komentar.")
+        }
+    }
+  }
+
+  /** Fetches the next page of comments and appends it to the open comments panel. */
+  fun loadMoreComments() {
+    val current = _commentsState.value as? CommentsUiState.Success ?: return
+    if (current.loadingMore || !current.hasMore) return
+    if (commentsMoreJob?.isActive == true) return
+    val videoId = current.videoId
+    _commentsState.value = current.copy(loadingMore = true, loadMoreError = null)
+    commentsMoreJob = viewModelScope.launch {
+      repository.songCommentsMore(videoId)
+        .onSuccess { page ->
+          val latest = _commentsState.value
+          if (latest is CommentsUiState.Success && latest.videoId == videoId) {
+            _commentsState.value = latest.copy(
+              comments = latest.comments + page.comments,
+              hasMore = page.hasMore,
+              loadingMore = false,
+              loadMoreError = null,
+            )
+          }
+        }
+        .onFailure { err ->
+          val latest = _commentsState.value
+          if (latest is CommentsUiState.Success && latest.videoId == videoId) {
+            _commentsState.value = latest.copy(
+              loadingMore = false,
+              loadMoreError = err.message ?: "Gagal memuat komentar berikutnya.",
+            )
+          }
         }
     }
   }

@@ -30,6 +30,17 @@ use crate::platform::{
 };
 use crate::ratings::RatingStore;
 
+fn to_song_comments(list: Vec<crate::comments::Comment>) -> Vec<SongComment> {
+    list.into_iter()
+        .map(|c| SongComment {
+            author: c.author,
+            text: c.text,
+            like_count: c.like_count,
+            published: c.published,
+        })
+        .collect()
+}
+
 fn catch<T>(f: impl FnOnce() -> Result<T, CoreError>) -> Result<T, CoreError> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|payload| {
         let detail = payload
@@ -96,6 +107,8 @@ pub struct CoreHandle {
     tempo: Arc<Speed>,
     tempo_semitones: AtomicI32,
     spectrum: Mutex<Option<SpectrumState>>,
+    /// The song id and continuation token of the next comments page.
+    comments_next: Mutex<Option<(String, String)>>,
 }
 
 #[uniffi::export]
@@ -190,6 +203,7 @@ impl CoreHandle {
                 tempo: Arc::new(Speed::default()),
                 tempo_semitones: AtomicI32::new(0),
                 spectrum: Mutex::new(None),
+                comments_next: Mutex::new(None),
             }))
         })
     }
@@ -910,7 +924,7 @@ impl CoreHandle {
     }
 
     /// The first page of a song's comments (`None` when comments are off).
-    pub fn song_comments(&self, video_id: String) -> Result<Option<Vec<SongComment>>, CoreError> {
+    pub fn song_comments(&self, video_id: String) -> Result<Option<CommentsPage>, CoreError> {
         catch(|| {
             let page = self
                 .rt
@@ -920,62 +934,49 @@ impl CoreHandle {
                     true,
                 ))
                 .map_err(map_err)?;
-            Ok(page.map(|p| {
-                crate::comments::parse_comment_page(&p)
-                    .into_iter()
-                    .map(|c| SongComment {
-                        author: c.author,
-                        text: c.text,
-                        like_count: c.like_count,
-                        published: c.published,
-                    })
-                    .collect()
-            }))
+            let Some(page) = page else {
+                *self.comments_next.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                return Ok(None);
+            };
+            let next = crate::comments::next_page_token(&page);
+            let comments = to_song_comments(crate::comments::parse_comment_page(&page));
+            let has_more = next.is_some();
+            *self.comments_next.lock().unwrap_or_else(|e| e.into_inner()) =
+                next.map(|token| (video_id, token));
+            Ok(Some(CommentsPage { comments, has_more }))
         })
     }
 
-    /// The next page of a song's comments.
-    pub fn song_comments_more(&self, video_id: String) -> Result<Vec<SongComment>, CoreError> {
+    /// The next page of a song's comments (empty when there is no further page).
+    pub fn song_comments_more(&self, video_id: String) -> Result<CommentsPage, CoreError> {
         catch(|| {
+            let token = {
+                let mut guard = self.comments_next.lock().unwrap_or_else(|e| e.into_inner());
+                match guard.take() {
+                    Some((owner, token)) if owner == video_id => token,
+                    other => {
+                        *guard = other;
+                        return Ok(CommentsPage {
+                            comments: Vec::new(),
+                            has_more: false,
+                        });
+                    }
+                }
+            };
             let page = self
                 .rt
-                .block_on(crate::comments::comments(
+                .block_on(crate::comments::comments_page(
                     &self.backend.api,
-                    &video_id,
+                    &token,
                     true,
                 ))
                 .map_err(map_err)?;
-            let Some(page) = page else { return Ok(Vec::new()) };
-            let mut out: Vec<SongComment> = crate::comments::parse_comment_page(&page)
-                .into_iter()
-                .map(|c| SongComment {
-                    author: c.author,
-                    text: c.text,
-                    like_count: c.like_count,
-                    published: c.published,
-                })
-                .collect();
-            let mut token = crate::comments::next_page_token(&page);
-            let mut guard = 0;
-            while let Some(tok) = token.take() {
-                if guard >= 5 {
-                    break;
-                }
-                guard += 1;
-                let Ok(next) = self.rt.block_on(crate::comments::comments_page(
-                    &self.backend.api,
-                    &tok,
-                    true,
-                )) else { break };
-                out.extend(crate::comments::parse_comment_page(&next).into_iter().map(|c| SongComment {
-                    author: c.author,
-                    text: c.text,
-                    like_count: c.like_count,
-                    published: c.published,
-                }));
-                token = crate::comments::next_page_token(&next);
-            }
-            Ok(out)
+            let next = crate::comments::next_page_token(&page);
+            let comments = to_song_comments(crate::comments::parse_comment_page(&page));
+            let has_more = next.is_some();
+            *self.comments_next.lock().unwrap_or_else(|e| e.into_inner()) =
+                next.map(|token| (video_id, token));
+            Ok(CommentsPage { comments, has_more })
         })
     }
 
